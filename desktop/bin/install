@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/bin/build"
+if [ -e "$HOME/.local/bin/braid" ]; then
+    rm -f "$HOME/.local/bin/braid"
+fi
+cd "$ROOT/pkgbuild"
+exec makepkg -fsi "$@"

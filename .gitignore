@@ -1,0 +1,11 @@
+.venv/
+kotodama/
+egv_banks/
+cache/
+checkpoints/
+desktop/build/
+desktop/pkgbuild/pkg/
+desktop/pkgbuild/src/
+desktop/pkgbuild/*.pkg.tar.*
+__pycache__/
+*.pyc

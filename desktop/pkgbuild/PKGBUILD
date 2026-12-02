@@ -1,0 +1,15 @@
+pkgname=braid
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Kotodama Strands multi-self runner, voice dial, link-mass & EGV steering workbench"
+arch=('x86_64')
+url="https://github.com/MLTQ/braid"
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland')
+makedepends=('qt6-base' 'qt6-declarative' 'make' 'gcc')
+
+package() {
+    install -Dm755 "$startdir/../build/braid" "$pkgdir/usr/bin/braid"
+    install -Dm644 "$startdir/braid.desktop" "$pkgdir/usr/share/applications/braid.desktop"
+    install -Dm644 "$startdir/braid.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/braid.svg"
+}

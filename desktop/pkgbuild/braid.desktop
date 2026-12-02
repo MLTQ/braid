@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Braid
+Comment=Kotodama Strands multi-self runner & mechinterp workbench
+Exec=braid
+Icon=braid
+Terminal=false
+Categories=Development;Science;
+StartupWMClass=braid

@@ -1,0 +1,11 @@
+<RCC>
+    <qresource prefix="/">
+        <file>Main.qml</file>
+        <file>WeaveTab.qml</file>
+        <file>SelvesTab.qml</file>
+        <file>LinksTab.qml</file>
+        <file>LeversTab.qml</file>
+        <file>LogsTab.qml</file>
+        <file>GrowTab.qml</file>
+    </qresource>
+</RCC>
