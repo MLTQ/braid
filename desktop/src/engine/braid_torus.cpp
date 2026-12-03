@@ -260,14 +260,17 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
     const float eps = m_cfg.normEps;
 
     const std::string mode = (tcfg.mode == "torus") ? "torus" : "strand";
-    const int maxPasses = std::clamp(tcfg.maxPasses, 2, 4);
+    const int maxPasses = std::clamp(tcfg.maxPasses, 2, 12);
+    // Weight-tied vertical recurrence: slot 0 unused, slot 1 shared across EVERY pass 1..maxPasses-1
+    // Guarantees identical parameter count for N=2, 3, 4, 6, 8, 12 (zero parameter-count confounding!)
+    const int weightSlots = tcfg.tiedWeights ? 2 : maxPasses;
     const int loopStart = (mode == "torus") ? m_cfg.strandBandStart : std::clamp(tcfg.loopStart, m_cfg.strandBandStart, 29);
     const int loopEnd = (m_cfg.strandMergeLayer > 0) ? m_cfg.strandMergeLayer : 30;
     const int tRank = std::clamp(tcfg.deltaRank, 8, 96);
 
     std::lock_guard<std::mutex> lk(m_mutex);
     ensureScratch(K, S);
-    ensureKvCache(K, std::max(S + 32, 512), maxPasses);
+    ensureKvCache(K, std::max(S + 32, 256), maxPasses);
 
     std::mt19937 rng(20261203);
     std::normal_distribution<float> nd0(0.0f, 1.0f);
@@ -275,22 +278,22 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
     std::vector<TParam> params;
     std::unordered_map<std::string, int> pIdx;
 
-    // 3a. torus.pass_gate [maxPasses, K] F32 — init 0.0 (exact lossless identity at step 0!)
+    // 3a. torus.pass_gate [weightSlots, K] F32 — init 0.0 (exact lossless identity at step 0!)
     {
-        std::vector<float> initG(size_t(maxPasses) * K, 0.0f);
+        std::vector<float> initG(size_t(weightSlots) * K, 0.0f);
         TParam tp;
-        allocTParam(tp, "torus.pass_gate", {maxPasses, K}, initG, "F32", true, false, m_gpu.stream);
+        allocTParam(tp, "torus.pass_gate", {weightSlots, K}, initG, "F32", true, false, m_gpu.stream);
         pIdx[tp.name] = int(params.size());
         params.push_back(tp);
     }
-    // 3b. torus.pass_embed [maxPasses, D] BF16 — 0 on pass 0, tiny random on p>=1
+    // 3b. torus.pass_embed [weightSlots, D] BF16 — 0 on pass 0, tiny random on p>=1
     {
-        std::vector<float> initE(size_t(maxPasses) * D, 0.0f);
-        for (int p = 1; p < maxPasses; ++p) {
+        std::vector<float> initE(size_t(weightSlots) * D, 0.0f);
+        for (int p = 1; p < weightSlots; ++p) {
             for (int d = 0; d < D; ++d) initE[size_t(p) * D + d] = nd0(rng) * 0.02f;
         }
         TParam tp;
-        allocTParam(tp, "torus.pass_embed", {maxPasses, D}, initE, "BF16", false, false, m_gpu.stream);
+        allocTParam(tp, "torus.pass_embed", {weightSlots, D}, initE, "BF16", false, false, m_gpu.stream);
         pIdx[tp.name] = int(params.size());
         params.push_back(tp);
     }
@@ -302,21 +305,20 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
         pIdx[tp.name] = int(params.size());
         params.push_back(tp);
     }
-    // 3c2. torus.out_A [maxPasses, outRank, D] & torus.out_B [maxPasses, D, outRank] (zero-init!)
-    // Full O(1) gradient from step 1 while remaining 100% lossless identity at step 0!
+    // 3c2. torus.out_A [weightSlots, outRank, D] & torus.out_B [weightSlots, D, outRank] (zero-init!)
     const int outRank = 96;
     {
-        std::vector<float> initOA(size_t(maxPasses) * outRank * D);
+        std::vector<float> initOA(size_t(weightSlots) * outRank * D);
         for (size_t j = 0; j < initOA.size(); ++j) initOA[j] = nd0(rng) / std::sqrt(float(D));
-        std::vector<float> initOB(size_t(maxPasses) * D * outRank, 0.0f);
+        std::vector<float> initOB(size_t(weightSlots) * D * outRank, 0.0f);
         TParam pOA, pOB;
-        allocTParam(pOA, "torus.out_A", {maxPasses, outRank, D}, initOA, "BF16", false, true, m_gpu.stream);
-        allocTParam(pOB, "torus.out_B", {maxPasses, D, outRank}, initOB, "BF16", false, true, m_gpu.stream);
+        allocTParam(pOA, "torus.out_A", {weightSlots, outRank, D}, initOA, "BF16", false, true, m_gpu.stream);
+        allocTParam(pOB, "torus.out_B", {weightSlots, D, outRank}, initOB, "BF16", false, true, m_gpu.stream);
         pIdx[pOA.name] = int(params.size()); params.push_back(pOA);
         pIdx[pOB.name] = int(params.size()); params.push_back(pOB);
     }
 
-    // 3d. Per-layer per-pass LoopDeltas on [loopStart..loopEnd)
+    // 3d. Per-layer LoopDeltas on [loopStart..loopEnd)
     struct LayerTRef { int oA, oB, downA, downB; };
     std::unordered_map<int, LayerTRef> lRefs;
     for (int i = loopStart; i < loopEnd; ++i) {
@@ -328,10 +330,10 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
             return v;
         };
         TParam oa, ob, da, db;
-        allocTParam(oa, pre + "o_A", {maxPasses, tRank, D}, mkRand(maxPasses * tRank * D, 1.0f / std::sqrt(float(D))), "BF16", false, true, m_gpu.stream);
-        allocTParam(ob, pre + "o_B", {maxPasses, D, tRank}, std::vector<float>(size_t(maxPasses) * D * tRank, 0.0f), "BF16", false, true, m_gpu.stream);
-        allocTParam(da, pre + "down_A", {maxPasses, tRank, FFN}, mkRand(maxPasses * tRank * FFN, 1.0f / std::sqrt(float(FFN))), "BF16", false, true, m_gpu.stream);
-        allocTParam(db, pre + "down_B", {maxPasses, D, tRank}, std::vector<float>(size_t(maxPasses) * D * tRank, 0.0f), "BF16", false, true, m_gpu.stream);
+        allocTParam(oa, pre + "o_A", {weightSlots, tRank, D}, mkRand(weightSlots * tRank * D, 1.0f / std::sqrt(float(D))), "BF16", false, true, m_gpu.stream);
+        allocTParam(ob, pre + "o_B", {weightSlots, D, tRank}, std::vector<float>(size_t(weightSlots) * D * tRank, 0.0f), "BF16", false, true, m_gpu.stream);
+        allocTParam(da, pre + "down_A", {weightSlots, tRank, FFN}, mkRand(weightSlots * tRank * FFN, 1.0f / std::sqrt(float(FFN))), "BF16", false, true, m_gpu.stream);
+        allocTParam(db, pre + "down_B", {weightSlots, D, tRank}, std::vector<float>(size_t(weightSlots) * D * tRank, 0.0f), "BF16", false, true, m_gpu.stream);
         ref.oA = int(params.size()); params.push_back(oa);
         ref.oB = int(params.size()); params.push_back(ob);
         ref.downA = int(params.size()); params.push_back(da);
@@ -478,9 +480,11 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
 
         for (auto &tp : params) gpuMemsetZero(tp.gradF32, size_t(tp.numel) * sizeof(float), m_gpu.stream);
 
-        // Alternate training pass depth 2 .. maxPasses so every pass count is well-trained
-        int activePasses = (maxPasses == 2) ? 2 : (2 + ((step - 1) % (maxPasses - 1)));
-        int trainPass = activePasses - 1; // backprop into the active top pass (1 or 2)
+        auto wSlot = [&](int p) { return std::min(p, weightSlots - 1); };
+        int activePasses = tcfg.fixedPasses ? maxPasses
+                         : ((maxPasses == 2) ? 2 : (2 + ((step - 1) % (maxPasses - 1))));
+        int trainPass = activePasses - 1;
+        int trainWSlot = wSlot(trainPass);
 
         const auto &ck = trainChunks[rng() % trainChunks.size()];
         std::vector<int32_t> xIds;
@@ -526,8 +530,9 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
             if (inStrands && L.hasDelta) applyBaseDelta(L.dO, m_dAttnOut, m_dProjOut);
             if (pIdxRun > 0 && i >= loopStart && i < loopEnd) {
                 const auto &ref = lRefs[i];
-                const uint16_t *oA = params[ref.oA].paramBF16 + size_t(pIdxRun) * tRank * D;
-                const uint16_t *oB = params[ref.oB].paramBF16 + size_t(pIdxRun) * D * tRank;
+                int ws = wSlot(pIdxRun);
+                const uint16_t *oA = params[ref.oA].paramBF16 + size_t(ws) * tRank * D;
+                const uint16_t *oB = params[ref.oB].paramBF16 + size_t(ws) * D * tRank;
                 uint16_t *tmpBuf = saveBand ? bSaved[i].oTmp : m_dTorusDeltaTmp;
                 if (saveBand) gpuMemcpyD2D(bSaved[i].attnOut, m_dAttnOut, ksBytes, m_gpu.stream);
                 gpuLinearBF16(m_gpu, m_dAttnOut, oA, tmpBuf, N_tok, tRank, D);
@@ -559,8 +564,9 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
             if (inStrands && L.hasDelta) applyBaseDelta(L.dDown, m_dGate, m_dProjOut);
             if (pIdxRun > 0 && i >= loopStart && i < loopEnd) {
                 const auto &ref = lRefs[i];
-                const uint16_t *dA = params[ref.downA].paramBF16 + size_t(pIdxRun) * tRank * FFN;
-                const uint16_t *dB = params[ref.downB].paramBF16 + size_t(pIdxRun) * D * tRank;
+                int ws = wSlot(pIdxRun);
+                const uint16_t *dA = params[ref.downA].paramBF16 + size_t(ws) * tRank * FFN;
+                const uint16_t *dB = params[ref.downB].paramBF16 + size_t(ws) * D * tRank;
                 uint16_t *tmpBuf = saveBand ? bSaved[i].downTmp : m_dTorusDeltaTmp;
                 gpuLinearBF16(m_gpu, m_dGate, dA, tmpBuf, N_tok, tRank, FFN);
                 gpuLinearBF16(m_gpu, tmpBuf, dB, m_dProjOut, N_tok, D, tRank, 1.0f, 1.0f);
@@ -575,13 +581,14 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
         const uint16_t *outBBase = params[pIdx["torus.out_B"]].paramBF16;
 
         auto applyOutBlend = [&](int p, bool saveThis) {
+            int ws = wSlot(p);
             if (saveThis) gpuMemcpyD2D(dPassDelta, m_dPartial, ksBytes, m_gpu.stream);
-            kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial, passGateBase + size_t(p) * K, 1, K, S, D);
+            kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial, passGateBase + size_t(ws) * K, 1, K, S, D);
             uint16_t *normDst = saveThis ? dPassNorm : m_dNorm;
             uint16_t *midDst = saveThis ? dOutMid : m_dTorusDeltaTmp;
             kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, normDst, K * S, D, eps);
-            gpuLinearBF16(m_gpu, normDst, outABase + size_t(p) * outRank * D, midDst, K * S, outRank, D);
-            gpuLinearBF16(m_gpu, midDst, outBBase + size_t(p) * D * outRank, m_dTorusPrevPartial, K * S, D, outRank, 1.0f, 1.0f);
+            gpuLinearBF16(m_gpu, normDst, outABase + size_t(ws) * outRank * D, midDst, K * S, outRank, D);
+            gpuLinearBF16(m_gpu, midDst, outBBase + size_t(ws) * D * outRank, m_dTorusPrevPartial, K * S, D, outRank, 1.0f, 1.0f);
         };
 
         for (const auto &br : blockRanges) {
@@ -600,7 +607,7 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
                     kBroadcastMergedToStrandsBF16(m_gpu.stream, m_dTorusMerged, m_dPartial2, 1, K, S, D);
                     if (p == trainPass) gpuMemcpyD2D(dReentrySrc, m_dPartial2, ksBytes, m_gpu.stream);
                     kRmsScaleMatchBF16(m_gpu.stream, m_dPartial2, m_dTorusEntry, bridgeW,
-                                       passEmbBase + size_t(p) * D, m_dPartial, K * S, D, eps);
+                                       passEmbBase + size_t(wSlot(p)) * D, m_dPartial, K * S, D, eps);
 
                     nCommitted = nCommBandEntry;
                     for (const auto &tbr : blockRanges) {
@@ -675,7 +682,7 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
                     kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dTorusPrevPartial, m_dStateSum, K * S * D);
                     if (p == trainPass) gpuMemcpyD2D(dReentrySrc, m_dStateSum, ksBytes, m_gpu.stream);
                     kRmsScaleMatchBF16(m_gpu.stream, m_dStateSum, m_dSavedCommitted[cSlot], bridgeW,
-                                       passEmbBase + size_t(p) * D, m_dTorusReentry, K * S, D, eps);
+                                       passEmbBase + size_t(wSlot(p)) * D, m_dTorusReentry, K * S, D, eps);
                     gpuMemcpyD2D(m_dCommitted[cSlot], m_dTorusReentry, ksBytes, m_gpu.stream);
                     gpuMemsetZero(m_dPartial, ksBytes, m_gpu.stream);
                     for (int i = bStart; i < bEnd; ++i) {
@@ -723,17 +730,17 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
         // Backward through per-strand gate blend + full-gradient out_A/out_B bridge!
         auto &gateParam = params[pIdx["torus.pass_gate"]];
         kPerStrandGateBwdBF16(m_gpu.stream, dGradKS, dPassDelta,
-                              gateParam.masterF32 + size_t(trainPass) * K,
-                              dGradDelta, gateParam.gradF32 + size_t(trainPass) * K,
+                              gateParam.masterF32 + size_t(trainWSlot) * K,
+                              dGradDelta, gateParam.gradF32 + size_t(trainWSlot) * K,
                               1, K, S, D);
         {
             auto &pOA = params[pIdx["torus.out_A"]];
             auto &pOB = params[pIdx["torus.out_B"]];
             int N_ks_o = K * S;
-            float *gOA = pOA.gradF32 + size_t(trainPass) * outRank * D;
-            float *gOB = pOB.gradF32 + size_t(trainPass) * D * outRank;
-            const uint16_t *wOA = pOA.paramBF16 + size_t(trainPass) * outRank * D;
-            const uint16_t *wOB = pOB.paramBF16 + size_t(trainPass) * D * outRank;
+            float *gOA = pOA.gradF32 + size_t(trainWSlot) * outRank * D;
+            float *gOB = pOB.gradF32 + size_t(trainWSlot) * D * outRank;
+            const uint16_t *wOA = pOA.paramBF16 + size_t(trainWSlot) * outRank * D;
+            const uint16_t *wOB = pOB.paramBF16 + size_t(trainWSlot) * D * outRank;
             // gOB[D, outRank] += dGradKS^T @ dOutMid
             gpuGemmBF16ToF32(m_gpu, true, false, dGradKS, dOutMid, gOB, D, outRank, N_ks_o, 1.0f, 1.0f);
             // dOutMid[N_ks, outRank] = dGradKS @ wOB
@@ -756,10 +763,10 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
             // 1. torus.down_A/B backward
             auto &pDA = params[ref.downA];
             auto &pDB = params[ref.downB];
-            float *gDA = pDA.gradF32 + size_t(trainPass) * tRank * FFN;
-            float *gDB = pDB.gradF32 + size_t(trainPass) * D * tRank;
-            const uint16_t *wDA = pDA.paramBF16 + size_t(trainPass) * tRank * FFN;
-            const uint16_t *wDB = pDB.paramBF16 + size_t(trainPass) * D * tRank;
+            float *gDA = pDA.gradF32 + size_t(trainWSlot) * tRank * FFN;
+            float *gDB = pDB.gradF32 + size_t(trainWSlot) * D * tRank;
+            const uint16_t *wDA = pDA.paramBF16 + size_t(trainWSlot) * tRank * FFN;
+            const uint16_t *wDB = pDB.paramBF16 + size_t(trainWSlot) * D * tRank;
 
             gpuGemmBF16ToF32(m_gpu, true, false, dGradDelta, bs.downTmp, gDB, D, tRank, N_ks, 1.0f, 1.0f);
             gpuGemmBF16(m_gpu, false, false, dGradDelta, wDB, dTmpR, N_ks, tRank, D);
@@ -777,9 +784,9 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
             // 2. torus.o_A/B backward
             auto &pOA = params[ref.oA];
             auto &pOB = params[ref.oB];
-            float *gOA = pOA.gradF32 + size_t(trainPass) * tRank * D;
-            float *gOB = pOB.gradF32 + size_t(trainPass) * D * tRank;
-            const uint16_t *wOB = pOB.paramBF16 + size_t(trainPass) * D * tRank;
+            float *gOA = pOA.gradF32 + size_t(trainWSlot) * tRank * D;
+            float *gOB = pOB.gradF32 + size_t(trainWSlot) * D * tRank;
+            const uint16_t *wOB = pOB.paramBF16 + size_t(trainWSlot) * D * tRank;
             gpuGemmBF16ToF32(m_gpu, true, false, dGradDelta, bs.oTmp, gOB, D, tRank, N_ks, 1.0f, 1.0f);
             gpuGemmBF16(m_gpu, false, false, dGradDelta, wOB, dTmpR, N_ks, tRank, D);
             gpuGemmBF16ToF32(m_gpu, true, false, dTmpR, bs.attnOut, gOA, tRank, D, N_ks, 1.0f, 1.0f);
@@ -787,7 +794,7 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
 
         // 3. Re-entry pass_embed & bridge_norm gradients
         kAccumStrandEmbedGrad(m_gpu.stream, dGradDelta,
-                              params[pIdx["torus.pass_embed"]].gradF32 + size_t(trainPass) * D,
+                              params[pIdx["torus.pass_embed"]].gradF32 + size_t(trainWSlot) * D,
                               1, 1, N_ks, D);
         kRmsNormBwdBF16(m_gpu.stream, dReentrySrc, bridgeW, dGradDelta, dTmp1,
                         params[pIdx["torus.bridge_norm"]].gradF32, N_ks, D, eps);
@@ -815,8 +822,8 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
         }
 
         lastLoss = (vcHost > 0) ? (double(lossHost) / double(vcHost)) : 0.0;
-        if (step == 1 || step % 10 == 0 || step == nSteps) {
-            std::vector<float> gHost(size_t(maxPasses) * K);
+        if (step == 1 || step % 20 == 0 || step == nSteps) {
+            std::vector<float> gHost(size_t(weightSlots) * K);
             gpuMemcpyD2H(gHost.data(), gateParam.masterF32, gHost.size() * sizeof(float), m_gpu.stream);
             gpuSync(m_gpu.stream);
             std::string gStr;
@@ -827,8 +834,8 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
                 gStr += buf;
             }
             emitProg("train", step, nSteps, lastLoss,
-                     "[" + mode + "] step " + std::to_string(step) + "/" + std::to_string(nSteps) +
-                     " · loss=" + std::to_string(lastLoss).substr(0, 6) + " · p2_gates=[" + gStr + "]");
+                     "[" + mode + " N=" + std::to_string(maxPasses) + "] step " + std::to_string(step) + "/" +
+                     std::to_string(nSteps) + " · loss=" + std::to_string(lastLoss).substr(0, 6) + " · gates=[" + gStr + "]");
         }
     }
 
@@ -928,31 +935,340 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
 
     double trainSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
-    // Release lock before reloading & evaluating held-out PPL at 1, 2, 3 passes!
+    // Release lock before reloading & evaluating matched-depth N-pass held-out PPL!
     m_mutex.unlock();
     std::string reloadErr;
     loadModel("local:" + tcfg.outputName, &reloadErr);
     double ppl1 = evalPerplexity(valChunks, 1, mode);
-    double ppl2 = evalPerplexity(valChunks, 2, mode);
-    double ppl3 = (maxPasses >= 3) ? evalPerplexity(valChunks, 3, mode) : 0.0;
+    double pplN = evalPerplexity(valChunks, maxPasses, mode);
     m_mutex.lock();
 
     emitProg("done", nSteps, nSteps, lastLoss,
-             "Saved '" + tcfg.outputName + "' (" + mode + ") in " + std::to_string(int(trainSec)) +
-             "s | Val PPL: 1-pass=" + std::to_string(ppl1) +
-             ", 2-pass=" + std::to_string(ppl2) +
-             (maxPasses >= 3 ? (", 3-pass=" + std::to_string(ppl3)) : ""));
+             "Saved '" + tcfg.outputName + "' (" + mode + " N=" + std::to_string(maxPasses) + ") in " +
+             std::to_string(int(trainSec)) + "s | Matched Val PPL: 1-pass=" + std::to_string(ppl1) +
+             ", " + std::to_string(maxPasses) + "-pass=" + std::to_string(pplN));
 
     result["ok"] = true;
     result["output_name"] = QString::fromStdString(tcfg.outputName);
     result["mode"] = QString::fromStdString(mode);
+    result["passes"] = maxPasses;
     result["train_s"] = std::round(trainSec * 10.0) / 10.0;
     result["final_loss"] = std::round(lastLoss * 10000.0) / 10000.0;
     result["val_ppl_1pass"] = std::round(ppl1 * 1000.0) / 1000.0;
-    result["val_ppl_2pass"] = std::round(ppl2 * 1000.0) / 1000.0;
-    if (maxPasses >= 3) result["val_ppl_3pass"] = std::round(ppl3 * 1000.0) / 1000.0;
+    result["val_ppl_matched"] = std::round(pplN * 1000.0) / 1000.0;
     result["gates"] = gatesJson;
     return result;
+}
+
+// ── Comprehensive Toroidal Failure-Horizon & Capability Benchmark Suite ───────
+
+QJsonObject BraidEngine::runToroidalBenchmark(const std::vector<int> &passList,
+                                              const std::string &overrideMode) {
+    QJsonObject report;
+    if (!m_loaded) {
+        report["error"] = "No model loaded";
+        return report;
+    }
+
+    const std::string mode = !overrideMode.empty() ? overrideMode
+                           : (m_cfg.torusMode != "none" ? m_cfg.torusMode : "torus");
+    const int K = std::max(1, m_cfg.strandK);
+    const int D = m_cfg.hiddenSize;
+    const int V = m_cfg.vocabSize;
+    const bool useStrands = (m_cfg.strandK > 0);
+
+    // 1. Strictly Out-of-Distribution (OOD) passages (never touched in training!)
+    static const std::vector<const char *> kOodPassages = {
+        "Stars on the main sequence fuse hydrogen into helium inside their dense radiative or convective cores. "
+        "When core hydrogen is exhausted, the helium core contracts under gravity while the outer envelope expands "
+        "and cools, carrying the star onto the red giant branch of the Hertzsprung-Russell diagram.",
+
+        "During the fourteenth century, Italian maritime republics pioneered double-entry bookkeeping to track "
+        "commenda voyages across the Mediterranean. Recording every transaction as paired debits and credits "
+        "allowed merchants to detect arithmetic errors and audit profit shares across distant trading posts.",
+
+        "In organic chemistry, nucleophilic substitution proceeds via either a concerted bimolecular SN2 backside "
+        "attack that inverts stereochemistry or a two-step unimolecular SN1 mechanism through a planar carbocation "
+        "intermediate that typically yields a racemic mixture of enantiomers.",
+
+        "Template metaprogramming in C++ shifts type computation from runtime to compile time. With constexpr "
+        "functions and concepts, generic libraries can constrain template parameters cleanly and eliminate virtual "
+        "dispatch overhead inside tight numerical inner loops.",
+
+        "Monetary policy transmits to real output through short-term interest rates, credit spreads, exchange rates, "
+        "and asset prices. When nominal rates hit the effective lower bound, central banks rely on forward guidance "
+        "and large-scale asset purchases to compress long-maturity term premia.",
+
+        "The old ferryman coiled the wet hemp rope around the iron bollard as twilight settled over the estuary. "
+        "Herons lifted silently from the reeds, and a single yellow lantern flickered inside the customs house "
+        "where the harbor master waited with his ledger open.",
+
+        "Photosystem II splits water molecules using a manganese-calcium oxygen-evolving complex, releasing molecular "
+        "oxygen as a byproduct while driving protons across the thylakoid membrane to power ATP synthase.",
+
+        "In graph theory, Dijkstra's shortest-path algorithm maintains a priority queue of tentative distances from "
+        "the source vertex. Because it greedily finalizes the closest unsettled node, every edge weight must be "
+        "non-negative; negative cycles require Bellman-Ford instead.",
+    };
+
+    std::vector<std::vector<int32_t>> oodChunks;
+    for (const char *txt : kOodPassages) {
+        auto ids = m_tok.encode(txt);
+        if (ids.size() >= 12) oodChunks.push_back(std::move(ids));
+    }
+
+    // 2. Science, Logic & Commonsense Multiple-Choice Questions (24 items, exact length-normalized log-prob)
+    struct McqItem { const char *prompt; std::vector<const char *> choices; int gold; };
+    static const std::vector<McqItem> kMcq = {
+        {"Question: Which gas do plants primarily absorb from the atmosphere for photosynthesis?\nAnswer:",
+         {" oxygen", " nitrogen", " carbon dioxide", " helium"}, 2},
+        {"Question: What is the chemical symbol for gold?\nAnswer:",
+         {" Ag", " Au", " Gd", " Fe"}, 1},
+        {"Question: Which planet in our solar system is known as the Red Planet?\nAnswer:",
+         {" Venus", " Mars", " Jupiter", " Mercury"}, 1},
+        {"Question: Water boils at sea level at approximately what temperature in Celsius?\nAnswer:",
+         {" 50 degrees", " 100 degrees", " 212 degrees", " 0 degrees"}, 1},
+        {"Question: Which organ pumps blood throughout the human body?\nAnswer:",
+         {" the liver", " the lungs", " the heart", " the kidney"}, 2},
+        {"Question: If a triangle has sides 3, 4, and 5, what kind of triangle is it?\nAnswer:",
+         {" an equilateral triangle", " a right triangle", " an obtuse triangle", " a regular triangle"}, 1},
+        {"Question: Which force keeps planets in orbit around the Sun?\nAnswer:",
+         {" magnetism", " friction", " gravity", " buoyancy"}, 2},
+        {"Question: What is the capital city of Japan?\nAnswer:",
+         {" Kyoto", " Osaka", " Tokyo", " Seoul"}, 2},
+        {"Question: Sound travels fastest through which medium?\nAnswer:",
+         {" vacuum", " air", " water", " solid steel"}, 3},
+        {"Question: Which subatomic particle carries a negative electric charge?\nAnswer:",
+         {" proton", " neutron", " electron", " photon"}, 2},
+        {"Question: When you drop an ice cube into a glass of warm water, the ice will\nAnswer:",
+         {" freeze the room", " melt into liquid water", " turn into solid iron", " sink like lead"}, 1},
+        {"Question: A person who repairs electrical wiring in buildings is called\nAnswer:",
+         {" a baker", " an electrician", " a librarian", " a botanist"}, 1},
+        {"Question: If all roses are flowers and some flowers fade quickly, then\nAnswer:",
+         {" every rose is a flower", " no roses are flowers", " all flowers are roses", " roses never grow"}, 0},
+        {"Question: Which continent is the Sahara Desert located on?\nAnswer:",
+         {" Asia", " South America", " Africa", " Australia"}, 2},
+        {"Question: In binary notation, what decimal number does 1010 represent?\nAnswer:",
+         {" 5", " 8", " 10", " 12"}, 2},
+        {"Question: What instrument measures atmospheric pressure?\nAnswer:",
+         {" thermometer", " barometer", " compass", " microscope"}, 1},
+        {"Question: Which metal is liquid at standard room temperature?\nAnswer:",
+         {" iron", " copper", " mercury", " aluminum"}, 2},
+        {"Question: The Great Wall was built primarily in which country?\nAnswer:",
+         {" India", " China", " Egypt", " Greece"}, 1},
+        {"Question: Which vitamin is produced when human skin is exposed to sunlight?\nAnswer:",
+         {" Vitamin A", " Vitamin C", " Vitamin D", " Vitamin K"}, 2},
+        {"Question: If today is Tuesday, what day of the week will it be in three days?\nAnswer:",
+         {" Thursday", " Friday", " Saturday", " Monday"}, 1},
+        {"Question: What is the largest ocean on Earth?\nAnswer:",
+         {" Atlantic Ocean", " Indian Ocean", " Arctic Ocean", " Pacific Ocean"}, 3},
+        {"Question: Which layer of Earth lies directly beneath the crust?\nAnswer:",
+         {" the mantle", " the inner core", " the stratosphere", " the glacier"}, 0},
+        {"Question: In computing, RAM stands for\nAnswer:",
+         {" Read Always Memory", " Random Access Memory", " Rapid Array Module", " Remote Archive Mode"}, 1},
+        {"Question: If Alice is taller than Bob, and Bob is taller than Carol, then who is the shortest?\nAnswer:",
+         {" Alice", " Bob", " Carol", " both Alice and Bob"}, 2},
+    };
+
+    // 3. In-Context Associative Recall & Multi-Hop Deduction (12 exact-token probes)
+    struct RecallItem { const char *prompt; const char *answer; };
+    static const std::vector<RecallItem> kRecall = {
+        {"Alice keeps a silver coin. Bob keeps a wooden flute. Carol keeps a glass marble. What does Bob keep? Bob keeps a", " wooden"},
+        {"The secret code for the north gate is crimson. The east gate is locked until noon. The secret code for the north gate is", " crimson"},
+        {"Note: Store the spare key in the brass lantern. Ignore the red drawer. Where is the spare key? In the", " brass"},
+        {"Directory: Paris -> 412, Berlin -> 809, Lisbon -> 275. The number for Berlin is", " 8"},
+        {"In the workshop, Maya built a compass and Liam built a telescope. Who built the telescope?", " Liam"},
+        {"Rule: Red means stop, green means go, amber means wait. The light turned amber, so you must", " wait"},
+        {"The cat sat on the blue rug. The dog slept on the yellow chair. What color is the rug? The rug is", " blue"},
+        {"Inventory: Box A holds apples. Box B holds pears. Box C holds plums. Box C holds", " plums"},
+        {"Yesterday Elena moved from Rome to Vienna. Today Elena lives in", " Vienna"},
+        {"Factor: alpha = 7, beta = 3. The value of alpha is", " 7"},
+        {"Captain Sato commands the Horizon. Captain Diaz commands the Voyager. Captain Diaz commands the", " Voyager"},
+        {"The password is otter. Remember the password. Repeat the password:", " otter"},
+    };
+
+    // 4. Greedy generation collapse prompts (64 tokens each -> Distinct-3gram + tok/s + RankMe)
+    static const std::vector<const char *> kGenPrompts = {
+        "In analytical mechanics, the principle of stationary action states that",
+        "The lighthouse keeper opened the heavy iron door and stepped into",
+        "To prevent deadlocks in a multi-threaded C++ server, engineers typically",
+        "Scientists studying exoplanet atmospheres use transmission spectroscopy to",
+    };
+
+    // Helper: length-normalized log-prob of continuation ids given prompt ids
+    auto scoreContinuation = [&](const std::vector<int32_t> &pIds, const std::vector<int32_t> &cIds) -> double {
+        if (cIds.empty()) return -1e9;
+        std::vector<int32_t> full = pIds;
+        full.insert(full.end(), cIds.begin(), cIds.end());
+        int S = int(full.size()) - 1;
+        int B_in = useStrands ? K : 1;
+        std::vector<int32_t> xIds;
+        xIds.reserve(size_t(B_in) * S);
+        for (int b = 0; b < B_in; ++b) xIds.insert(xIds.end(), full.begin(), full.begin() + S);
+
+        ForwardOptions fo;
+        fo.useStrands = useStrands;
+        fo.mergeMid = useStrands;
+        ForwardOutput out;
+        if (!forward(xIds, B_in, S, {}, {}, fo, out)) return -1e9;
+
+        int startPos = int(pIds.size()) - 1;
+        int nScore = int(cIds.size());
+        std::vector<uint16_t> hBf(size_t(nScore) * D);
+        for (int i = 0; i < nScore; ++i) {
+            int pos = startPos + i;
+            for (int d = 0; d < D; ++d) hBf[size_t(i) * D + d] = floatToBf16(out.hiddenLast[size_t(pos) * D + d]);
+        }
+        uint16_t *dH = static_cast<uint16_t *>(gpuAlloc(hBf.size() * sizeof(uint16_t)));
+        float *dLg = static_cast<float *>(gpuAlloc(size_t(nScore) * V * sizeof(float)));
+        gpuMemcpyH2D(dH, hBf.data(), hBf.size() * sizeof(uint16_t), m_gpu.stream);
+        gpuLinearBF16ToF32(m_gpu, dH, m_embedW, dLg, nScore, V, D);
+        std::vector<float> lgHost(size_t(nScore) * V);
+        gpuMemcpyD2H(lgHost.data(), dLg, lgHost.size() * sizeof(float), m_gpu.stream);
+        gpuSync(m_gpu.stream);
+        gpuFree(dH);
+        gpuFree(dLg);
+
+        double sumLp = 0.0;
+        for (int i = 0; i < nScore; ++i) {
+            int tgt = cIds[i];
+            const float *row = lgHost.data() + size_t(i) * V;
+            float mx = *std::max_element(row, row + V);
+            double sumE = 0.0;
+            for (int v = 0; v < V; ++v) sumE += std::exp(double(row[v] - mx));
+            sumLp += double(row[tgt] - mx) - std::log(sumE);
+        }
+        return sumLp / double(nScore);
+    };
+
+    ControlState savedCtrl = controlState();
+    QJsonArray rows;
+
+    fprintf(stdout, "\n%-6s | %-8s | %-9s | %-9s | %-8s | %-7s | %-7s | %-8s | %s\n",
+            "PASS", "OOD PPL", "MCQ Acc", "Recall@1", "RecProb", "Dist-3", "RankMe", "Aniso", "tok/s");
+    fprintf(stdout, "-------+----------+-----------+-----------+----------+---------+---------+----------+--------\n");
+    fflush(stdout);
+
+    for (int p : passList) {
+        std::string mUse = (p <= 1) ? "none" : mode;
+
+        // 1. OOD PPL
+        double oodPpl = evalPerplexity(oodChunks, p, mUse);
+
+        // Set live loop control for MCQ, Recall, and Generation
+        {
+            std::lock_guard<std::mutex> lk(m_mutex);
+            m_ctrl.loopPasses = p;
+            m_ctrl.loopMode = mUse;
+        }
+
+        // 2. MCQ Accuracy
+        int mcqCorrect = 0;
+        for (const auto &q : kMcq) {
+            auto pIds = m_tok.encode(q.prompt);
+            double bestScore = -1e18;
+            int bestIdx = 0;
+            for (size_t ci = 0; ci < q.choices.size(); ++ci) {
+                auto cIds = m_tok.encode(q.choices[ci]);
+                double sc = scoreContinuation(pIds, cIds);
+                if (sc > bestScore) { bestScore = sc; bestIdx = int(ci); }
+            }
+            if (bestIdx == q.gold) mcqCorrect++;
+        }
+        double mcqAcc = 100.0 * double(mcqCorrect) / double(kMcq.size());
+
+        // 3. Associative Recall
+        int recTop1 = 0;
+        double recProbSum = 0.0;
+        for (const auto &r : kRecall) {
+            auto pIds = m_tok.encode(r.prompt);
+            auto aIds = m_tok.encode(r.answer);
+            if (pIds.empty() || aIds.empty()) continue;
+            int tgt = aIds[0];
+            int S = int(pIds.size());
+            int B_in = useStrands ? K : 1;
+            std::vector<int32_t> xIds;
+            for (int b = 0; b < B_in; ++b) xIds.insert(xIds.end(), pIds.begin(), pIds.end());
+            ForwardOptions fo;
+            fo.useStrands = useStrands;
+            fo.mergeMid = useStrands;
+            ForwardOutput out;
+            if (!forward(xIds, B_in, S, {}, {}, fo, out)) continue;
+            const float *lg = out.logitsLast.data();
+            float mx = *std::max_element(lg, lg + V);
+            double sumE = 0.0;
+            int argmax = 0;
+            for (int v = 0; v < V; ++v) {
+                sumE += std::exp(double(lg[v] - mx));
+                if (lg[v] > lg[argmax]) argmax = v;
+            }
+            double prob = std::exp(double(lg[tgt] - mx)) / sumE;
+            recProbSum += prob;
+            if (argmax == tgt) recTop1++;
+        }
+        double recAcc = 100.0 * double(recTop1) / double(kRecall.size());
+        double recMeanP = recProbSum / double(kRecall.size());
+
+        // 4. Greedy Generation Distinct-3gram + RankMe + Anisotropy + tok/s
+        double dist3Sum = 0.0, rankMeSum = 0.0, anisoSum = 0.0, tpsSum = 0.0;
+        int nGenRuns = 0;
+        for (const char *gp : kGenPrompts) {
+            QJsonObject wReq;
+            wReq["prompt"] = gp;
+            wReq["mode"] = "fronted";
+            wReq["max_tokens"] = 64;
+            wReq["temperature"] = 0.0;
+            wReq["repetition_penalty"] = 1.0; // PURE greedy (no rep penalty!) so any repetition collapse is exposed honestly!
+            QJsonObject wOut = runWeave(wReq);
+            QJsonArray toks = wOut.value("tokens").toArray();
+            std::vector<int> ids;
+            for (const auto &tv : toks) ids.push_back(tv.toObject().value("id").toInt());
+            if (ids.size() >= 3) {
+                std::unordered_map<uint64_t, int> ng;
+                for (size_t i = 0; i + 2 < ids.size(); ++i) {
+                    uint64_t key = (uint64_t(ids[i]) << 32) | (uint64_t(ids[i + 1]) << 16) | uint64_t(ids[i + 2]);
+                    ng[key]++;
+                }
+                dist3Sum += double(ng.size()) / double(ids.size() - 2);
+            }
+            QJsonObject hlth = wOut.value("health").toObject();
+            rankMeSum += hlth.value("rankme").toDouble();
+            anisoSum += hlth.value("anisotropy").toDouble();
+            tpsSum += wOut.value("tok_per_s").toDouble();
+            nGenRuns++;
+        }
+        double dist3 = nGenRuns ? (dist3Sum / nGenRuns) : 0.0;
+        double rankMe = nGenRuns ? (rankMeSum / nGenRuns) : 0.0;
+        double aniso = nGenRuns ? (anisoSum / nGenRuns) : 0.0;
+        double tps = nGenRuns ? (tpsSum / nGenRuns) : 0.0;
+
+        fprintf(stdout, "%-6d | %-8.3f | %6.1f%%   | %6.1f%%   | %-8.4f | %-7.3f | %-7.2f | %-8.3f | %.1f\n",
+                p, oodPpl, mcqAcc, recAcc, recMeanP, dist3, rankMe, aniso, tps);
+        fflush(stdout);
+
+        QJsonObject row;
+        row["passes"] = p;
+        row["ood_ppl"] = std::round(oodPpl * 1000.0) / 1000.0;
+        row["mcq_acc"] = std::round(mcqAcc * 10.0) / 10.0;
+        row["recall_acc"] = std::round(recAcc * 10.0) / 10.0;
+        row["recall_prob"] = std::round(recMeanP * 10000.0) / 10000.0;
+        row["distinct_3"] = std::round(dist3 * 1000.0) / 1000.0;
+        row["rankme"] = std::round(rankMe * 100.0) / 100.0;
+        row["anisotropy"] = std::round(aniso * 1000.0) / 1000.0;
+        row["tok_per_s"] = std::round(tps * 10.0) / 10.0;
+        rows.append(row);
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(m_mutex);
+        m_ctrl = savedCtrl;
+    }
+
+    report["revision"] = QString::fromStdString(m_revision);
+    report["mode"] = QString::fromStdString(mode);
+    report["trained_passes"] = m_torus.present ? m_torus.maxPasses : 1;
+    report["results"] = rows;
+    return report;
 }
 
 } // namespace braid

@@ -523,7 +523,7 @@ bool BraidEngine::loadModel(const std::string &revisionOrLocal, std::string *err
 
     // Toroidal config (backwards-compatible defaults)
     m_cfg.torusMode = cj.value("torus_mode").toString("none").toStdString();
-    m_cfg.torusPasses = std::clamp(cj.value("torus_passes").toInt(1), 1, 4);
+    m_cfg.torusPasses = std::clamp(cj.value("torus_passes").toInt(1), 1, 12);
     m_cfg.torusStart = cj.value("torus_start").toInt(m_cfg.torusMode == "torus" ? m_cfg.strandBandStart : 18);
     m_cfg.torusEnd = cj.value("torus_end").toInt(m_cfg.strandMergeLayer > 0 ? m_cfg.strandMergeLayer : 30);
     m_cfg.torusDeltaRank = cj.value("torus_delta_rank").toInt(32);
@@ -804,10 +804,10 @@ bool BraidEngine::ensureScratch(int maxB, int maxS) {
 }
 
 bool BraidEngine::ensureKvCache(int maxB, int maxSeq, int maxPasses) {
-    maxPasses = std::clamp(maxPasses, 1, 4);
+    maxPasses = std::clamp(maxPasses, 1, 12);
     if (maxB <= m_kvMaxB && maxSeq <= m_kvMaxSeq && maxPasses <= m_kvMaxPasses) return true;
     int newB = std::max(maxB, std::max(m_cfg.strandK, 1));
-    int newSeq = std::max(maxSeq, 1024);
+    int newSeq = std::max(maxSeq, 256);
     int newP = std::max(maxPasses, std::max(m_kvMaxPasses, 1));
     if (newSeq < m_kvMaxSeq) newSeq = m_kvMaxSeq;
     if (newB < m_kvMaxB) newB = m_kvMaxB;
@@ -889,7 +889,7 @@ void BraidEngine::setControl(const QJsonObject &patch) {
     if (patch.contains("strand_cut")) m_ctrl.strandCut = patch.value("strand_cut").toBool();
     if (patch.contains("strand_delta_off")) m_ctrl.strandDeltaOff = patch.value("strand_delta_off").toBool();
     if (patch.contains("energy_steps")) m_ctrl.energySteps = std::clamp(patch.value("energy_steps").toInt(2), 0, 6);
-    if (patch.contains("loop_passes")) m_ctrl.loopPasses = std::clamp(patch.value("loop_passes").toInt(0), 0, 4);
+    if (patch.contains("loop_passes")) m_ctrl.loopPasses = std::clamp(patch.value("loop_passes").toInt(0), 0, 12);
     if (patch.contains("loop_mode")) m_ctrl.loopMode = patch.value("loop_mode").toString().toStdString();
 
     if (patch.contains("strand_hear")) {
@@ -1040,10 +1040,10 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         activeLoopMode = "none";
         activePasses = 1;
     }
-    activePasses = std::clamp(activePasses, 1, 4);
+    activePasses = std::clamp(activePasses, 1, 12);
 
     ensureScratch(B_in, S);
-    ensureKvCache(B_in, std::max(totalKvLen + 64, 1024), activePasses);
+    ensureKvCache(B_in, std::max(totalKvLen + 32, 256), activePasses);
     syncControlToGpu();
 
     // Upload input_ids and ticks/valid
@@ -1335,14 +1335,16 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
     };
 
     auto getPassGatePtr = [&](int passIdx) -> const float * {
-        if (m_torus.present && m_torus.passGate && passIdx < m_torus.maxPasses) {
-            return m_torus.passGate + size_t(passIdx) * K;
+        if (m_torus.present && m_torus.passGate && m_torus.maxPasses > 0) {
+            int pClamped = std::min(passIdx, m_torus.maxPasses - 1);
+            return m_torus.passGate + size_t(pClamped) * K;
         }
         return m_dDefaultPassGate;
     };
     auto getPassEmbedPtr = [&](int passIdx) -> const uint16_t * {
-        if (m_torus.present && m_torus.passEmbed && passIdx < m_torus.maxPasses) {
-            return m_torus.passEmbed + size_t(passIdx) * D;
+        if (m_torus.present && m_torus.passEmbed && m_torus.maxPasses > 0) {
+            int pClamped = std::min(passIdx, m_torus.maxPasses - 1);
+            return m_torus.passEmbed + size_t(pClamped) * D;
         }
         return nullptr;
     };
@@ -1407,11 +1409,12 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
                 nCommitted = savedNComm;
                 kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial,
                                         getPassGatePtr(p), B_ep, K, S, D);
-                if (m_torus.present && m_torus.outA && m_torus.outB && p < m_torus.maxPasses) {
+                if (m_torus.present && m_torus.outA && m_torus.outB && m_torus.maxPasses > 0) {
+                    int pClamped = std::min(p, m_torus.maxPasses - 1);
                     int rO = m_torus.outRank;
                     kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, m_dNorm, B_cur * S, D, eps);
-                    gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(p) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
-                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(p) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
+                    gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(pClamped) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
+                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(pClamped) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
                 }
             }
             gpuMemcpyD2D(m_dPartial, m_dTorusPrevPartial, bkBytes, m_gpu.stream);
@@ -1485,11 +1488,12 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
                 gpuMemcpyD2D(m_dCommitted[cSlot], m_dSavedCommitted[cSlot], bkBytes, m_gpu.stream);
                 kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial,
                                         getPassGatePtr(p), B_ep, K, S, D);
-                if (m_torus.present && m_torus.outA && m_torus.outB && p < m_torus.maxPasses) {
+                if (m_torus.present && m_torus.outA && m_torus.outB && m_torus.maxPasses > 0) {
+                    int pClamped = std::min(p, m_torus.maxPasses - 1);
                     int rO = m_torus.outRank;
                     kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, m_dNorm, B_cur * S, D, eps);
-                    gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(p) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
-                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(p) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
+                    gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(pClamped) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
+                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(pClamped) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
                 }
             }
             gpuMemcpyD2D(m_dPartial, m_dTorusPrevPartial, bkBytes, m_gpu.stream);

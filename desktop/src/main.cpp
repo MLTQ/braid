@@ -22,15 +22,17 @@
 int main(int argc, char *argv[]) {
     bool serveMode = false;
     bool trainTorus = false;
+    bool benchTorus = false;
     QString serveHost = "127.0.0.1";
     int servePort = 8011;
     QString serveRev = "main";
     int serveGpu = -1;
     QString snapshotPrefix;
 
-    // --train-torus options
+    // --train-torus / --bench-torus options
     QString torusMode = "both"; // "strand" | "torus" | "both"
     QString torusOut = "torus";
+    QString benchPassesStr = "1,2,3,4,5,6,8,10,12";
     int torusPasses = 3;
     int torusSteps = 60;
     int torusSeqLen = 128;
@@ -44,6 +46,10 @@ int main(int argc, char *argv[]) {
             serveMode = true;
         } else if (a == "--train-torus") {
             trainTorus = true;
+        } else if (a == "--bench-torus") {
+            benchTorus = true;
+        } else if (a == "--bench-passes" && i + 1 < argc) {
+            benchPassesStr = QString::fromLocal8Bit(argv[++i]);
         } else if (a == "--host" && i + 1 < argc) {
             serveHost = QString::fromLocal8Bit(argv[++i]);
         } else if (a == "--port" && i + 1 < argc) {
@@ -72,6 +78,36 @@ int main(int argc, char *argv[]) {
             snapshotPrefix = QString::fromLocal8Bit(argv[++i]);
             qputenv("QT_QPA_PLATFORM", "offscreen");
         }
+    }
+
+    // Native CUDA Toroidal Failure-Horizon & Capability Benchmark (`braid --bench-torus`)
+    if (benchTorus) {
+        QCoreApplication app(argc, argv);
+        braid::BraidEngine eng;
+        eng.setLogCallback([](const std::string &s) {
+            fprintf(stdout, "%s\n", s.c_str());
+            fflush(stdout);
+        });
+        QString root = qEnvironmentVariable("BRAID_HOME");
+        if (root.isEmpty()) root = QDir::homePath() + "/Code/Braid";
+        std::string err;
+        if (!eng.init(root.toStdString(), serveGpu, &err)) {
+            fprintf(stderr, "[braid] CUDA init failed: %s\n", err.c_str());
+            return 1;
+        }
+        if (!eng.loadModel(serveRev.toStdString(), &err)) {
+            fprintf(stderr, "[braid] Model load failed: %s\n", err.c_str());
+            return 1;
+        }
+        std::vector<int> passes;
+        for (const QString &tok : benchPassesStr.split(',', Qt::SkipEmptyParts)) {
+            int p = tok.trimmed().toInt();
+            if (p >= 1 && p <= 12) passes.push_back(p);
+        }
+        if (passes.empty()) passes = {1, 2, 3, 4, 5, 6, 8, 10, 12};
+        std::string mOv = (torusMode == "strand" || torusMode == "torus") ? torusMode.toStdString() : "";
+        eng.runToroidalBenchmark(passes, mOv);
+        return 0;
     }
 
     // Native CUDA Toroidal Trainer & Head-to-Head Benchmark (`braid --train-torus`)

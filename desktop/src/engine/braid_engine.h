@@ -218,6 +218,8 @@ struct TorusTrainConfig {
     int steps = 80;
     float lr = 4e-4f;
     float gateLr = 4e-3f;
+    bool tiedWeights = true; // weight-tied vertical recurrence (same param count for all N!)
+    bool fixedPasses = true; // train strictly at maxPasses (apples-to-apples Train-N -> Eval-N!)
     std::vector<std::string> corpusPaths;
     std::string inlineCorpus;
 };
@@ -288,6 +290,8 @@ public:
                                    std::function<void(const QJsonObject &)> progressCb = nullptr);
     double evalPerplexity(const std::vector<std::vector<int32_t>> &valChunks,
                           int overridePasses, const std::string &overrideMode);
+    QJsonObject runToroidalBenchmark(const std::vector<int> &passList,
+                                     const std::string &overrideMode = "");
 
     // Log callback (UI Logs tab)
     void setLogCallback(std::function<void(const std::string &)> cb) { m_logCb = std::move(cb); }
