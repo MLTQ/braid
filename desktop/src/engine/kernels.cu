@@ -1580,4 +1580,177 @@ void kMergeSoftmaxBwd(void *stream, const float *w, const float *dW,
         w, dW, reinterpret_cast<__nv_bfloat16 *>(dLogitsBF16), N_tok, K, smooth);
 }
 
+// ── Toroidal Vertical-Loop Kernels ────────────────────────────────────────────
+
+__global__ void rmsScaleMatchKernel(const __nv_bfloat16 *__restrict__ src,
+                                    const __nv_bfloat16 *__restrict__ ref,
+                                    const __nv_bfloat16 *__restrict__ bridgeW,
+                                    const __nv_bfloat16 *__restrict__ passEmbed,
+                                    __nv_bfloat16 *__restrict__ out,
+                                    int N_rows, int D, float eps) {
+    int row = blockIdx.x;
+    if (row >= N_rows) return;
+    const __nv_bfloat16 *sr = src + size_t(row) * D;
+    const __nv_bfloat16 *rr = ref ? (ref + size_t(row) * D) : nullptr;
+    __nv_bfloat16 *orow = out + size_t(row) * D;
+
+    float sqS = 0.0f, sqR = 0.0f;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float vs = __bfloat162float(sr[d]);
+        sqS += vs * vs;
+        if (rr) {
+            float vr = __bfloat162float(rr[d]);
+            sqR += vr * vr;
+        }
+    }
+    __shared__ float sm1[8], sm2[8];
+    float sumS = blockReduceSum256(sqS, sm1);
+    float invS = rsqrtf(sumS / float(D) + eps);
+    float rmsR = 1.0f;
+    if (rr) {
+        float sumR = blockReduceSum256(sqR, sm2);
+        rmsR = sqrtf(sumR / float(D) + eps);
+    }
+    float gain = invS * rmsR;
+
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float v = __bfloat162float(sr[d]) * gain;
+        if (bridgeW) v *= __bfloat162float(bridgeW[d]);
+        if (passEmbed) v += __bfloat162float(passEmbed[d]);
+        orow[d] = __float2bfloat16(v);
+    }
+}
+
+void kRmsScaleMatchBF16(void *stream,
+                        const uint16_t *src, const uint16_t *ref,
+                        const uint16_t *bridgeW, const uint16_t *passEmbed,
+                        uint16_t *out, int N_rows, int D, float eps) {
+    if (N_rows <= 0) return;
+    rmsScaleMatchKernel<<<N_rows, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(src),
+        reinterpret_cast<const __nv_bfloat16 *>(ref),
+        reinterpret_cast<const __nv_bfloat16 *>(bridgeW),
+        reinterpret_cast<const __nv_bfloat16 *>(passEmbed),
+        reinterpret_cast<__nv_bfloat16 *>(out), N_rows, D, eps);
+}
+
+__global__ void broadcastMergedKernel(const __nv_bfloat16 *__restrict__ merged,
+                                      __nv_bfloat16 *__restrict__ out,
+                                      int B_ep, int K, int S, int D) {
+    size_t idx = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    size_t total = size_t(B_ep) * K * S * D;
+    if (idx >= total) return;
+    int d = int(idx % D);
+    size_t tok = idx / D;
+    int s = int(tok % S);
+    int r = int(tok / S);
+    int b = r / K;
+    out[idx] = merged[(size_t(b) * S + s) * D + d];
+}
+
+void kBroadcastMergedToStrandsBF16(void *stream, const uint16_t *merged, uint16_t *out,
+                                   int B_ep, int K, int S, int D) {
+    size_t total = size_t(B_ep) * K * S * D;
+    if (total == 0) return;
+    broadcastMergedKernel<<<int((total + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(merged),
+        reinterpret_cast<__nv_bfloat16 *>(out), B_ep, K, S, D);
+}
+
+__global__ void perStrandGateBlendKernel(__nv_bfloat16 *__restrict__ dst,
+                                         const __nv_bfloat16 *__restrict__ delta,
+                                         const float *__restrict__ gateF32,
+                                         int B_ep, int K, int S, int D) {
+    size_t idx = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    size_t total = size_t(B_ep) * K * S * D;
+    if (idx >= total) return;
+    int r = int((idx / (size_t(S) * D)));
+    int k = r % K;
+    float g = tanhf(gateF32[k]);
+    dst[idx] = __float2bfloat16(__bfloat162float(dst[idx]) + g * __bfloat162float(delta[idx]));
+}
+
+void kPerStrandGateBlendBF16(void *stream, uint16_t *dst, const uint16_t *delta,
+                             const float *gateF32, int B_ep, int K, int S, int D) {
+    size_t total = size_t(B_ep) * K * S * D;
+    if (total == 0) return;
+    perStrandGateBlendKernel<<<int((total + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<__nv_bfloat16 *>(dst),
+        reinterpret_cast<const __nv_bfloat16 *>(delta),
+        gateF32, B_ep, K, S, D);
+}
+
+__global__ void perStrandGateBwdKernel(const __nv_bfloat16 *__restrict__ dOut,
+                                       const __nv_bfloat16 *__restrict__ delta,
+                                       const float *__restrict__ gateF32,
+                                       __nv_bfloat16 *__restrict__ dDelta,
+                                       float *__restrict__ dGateF32,
+                                       int B_ep, int K, int S, int D) {
+    // 1 block per (b, k, s) row (256 threads)
+    int row = blockIdx.x;
+    int totalRows = B_ep * K * S;
+    if (row >= totalRows) return;
+    int r = row / S;
+    int k = r % K;
+    float tg = tanhf(gateF32[k]);
+    float dtg = 1.0f - tg * tg;
+
+    const __nv_bfloat16 *doR = dOut + size_t(row) * D;
+    const __nv_bfloat16 *dlR = delta + size_t(row) * D;
+    __nv_bfloat16 *ddR = dDelta + size_t(row) * D;
+
+    float loc = 0.0f;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float y = __bfloat162float(doR[d]);
+        float x = __bfloat162float(dlR[d]);
+        ddR[d] = __float2bfloat16(y * tg);
+        loc += y * x;
+    }
+    __shared__ float sm[8];
+    float dot = blockReduceSum256(loc, sm);
+    if (threadIdx.x == 0 && dGateF32) {
+        atomicAdd(&dGateF32[k], dot * dtg);
+    }
+}
+
+void kPerStrandGateBwdBF16(void *stream, const uint16_t *dOut, const uint16_t *delta,
+                           const float *gateF32, uint16_t *dDelta, float *dGateF32,
+                           int B_ep, int K, int S, int D) {
+    int totalRows = B_ep * K * S;
+    if (totalRows <= 0) return;
+    perStrandGateBwdKernel<<<totalRows, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(dOut),
+        reinterpret_cast<const __nv_bfloat16 *>(delta),
+        gateF32,
+        reinterpret_cast<__nv_bfloat16 *>(dDelta),
+        dGateF32, B_ep, K, S, D);
+}
+
+__global__ void strandCombineBwdInputKernel(const float *__restrict__ w,
+                                            const __nv_bfloat16 *__restrict__ dMerged,
+                                            __nv_bfloat16 *__restrict__ dStrands,
+                                            int B_ep, int K, int S, int D) {
+    size_t idx = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    size_t total = size_t(B_ep) * K * S * D;
+    if (idx >= total) return;
+    int d = int(idx % D);
+    size_t tok = idx / D;
+    int s = int(tok % S);
+    int r = int(tok / S);
+    int b = r / K;
+    int k = r % K;
+    float wk = w[(size_t(b) * S + s) * K + k];
+    float dm = __bfloat162float(dMerged[(size_t(b) * S + s) * D + d]);
+    dStrands[idx] = __float2bfloat16(wk * dm);
+}
+
+void kStrandCombineBwdInputBF16(void *stream, const float *w, const uint16_t *dMerged,
+                                uint16_t *dStrands, int B_ep, int K, int S, int D) {
+    size_t total = size_t(B_ep) * K * S * D;
+    if (total == 0) return;
+    strandCombineBwdInputKernel<<<int((total + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        w, reinterpret_cast<const __nv_bfloat16 *>(dMerged),
+        reinterpret_cast<__nv_bfloat16 *>(dStrands), B_ep, K, S, D);
+}
+
 } // namespace braid

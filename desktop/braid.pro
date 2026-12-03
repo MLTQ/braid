@@ -44,6 +44,7 @@ SOURCES += \
     src/engine/braid_engine.cpp \
     src/engine/braid_analysis.cpp \
     src/engine/braid_trainer.cpp \
+    src/engine/braid_torus.cpp \
     src/engine/http_api.cpp
 
 RESOURCES += src/resources.qrc

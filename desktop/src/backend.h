@@ -57,6 +57,8 @@ class BraidBackend : public QObject {
     Q_PROPERTY(QVariantList hearMatrix READ hearMatrix NOTIFY strandsChanged)
     Q_PROPERTY(QVariantList valueOffMask READ valueOffMask NOTIFY strandsChanged)
     Q_PROPERTY(QString voiceSummary READ voiceSummary NOTIFY strandsChanged)
+    Q_PROPERTY(int loopPasses READ loopPasses NOTIFY strandsChanged)
+    Q_PROPERTY(QString loopMode READ loopMode NOTIFY strandsChanged)
 
     // [1] WEAVE + 4-way Compare
     Q_PROPERTY(bool weaveRunning READ weaveRunning NOTIFY weaveChanged)
@@ -155,6 +157,8 @@ public:
     QVariantList hearMatrix() const { return m_hearMatrix; }
     QVariantList valueOffMask() const { return m_valueOffMask; }
     QString voiceSummary() const;
+    int loopPasses() const { return m_loopPasses; }
+    QString loopMode() const { return m_loopMode; }
 
     bool weaveRunning() const { return m_weaveRunning; }
     QString weavePrompt() const { return m_weavePrompt; }
@@ -246,6 +250,8 @@ public:
     Q_INVOKABLE void setHearPreset(const QString &preset);
     Q_INVOKABLE void toggleValueOff(int idx);
     Q_INVOKABLE void resetStrands();
+    Q_INVOKABLE void setLoopPasses(int passes);
+    Q_INVOKABLE void setLoopMode(const QString &mode);
 
     // Experiments
     Q_INVOKABLE void runWeave(const QString &prompt, const QString &mode = "fronted");
@@ -349,6 +355,8 @@ private:
     bool m_strandDeltaOff = false;
     QVariantList m_hearMatrix;
     QVariantList m_valueOffMask;
+    int m_loopPasses = 1;
+    QString m_loopMode = "strand";
 
     bool m_weaveRunning = false;
     QString m_weavePrompt;

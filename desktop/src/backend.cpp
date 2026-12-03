@@ -410,6 +410,14 @@ void BraidBackend::refreshStateFromEngine() {
 
     m_egvLoaded = st.value("egv_ready").toBool();
     m_affectLoaded = st.value("affect_ready").toBool();
+    const QString tMode = st.value("torus_mode").toString("none");
+    const int tPass = st.value("torus_passes").toInt(1);
+    if (tMode == "strand" || tMode == "torus") {
+        m_loopMode = tMode;
+        m_loopPasses = std::clamp(tPass, 1, 4);
+    } else {
+        m_loopPasses = 1;
+    }
     if (m_egvLoaded) m_egvMetaText = QString("EGV Bank ready · L%1 · 4 orthogonal axes (V7, Vrep⊥, Vmargin⊥, Veos⊥)").arg(m_egvSite);
     if (m_affectLoaded) m_affectMetaText = "Affect Bank ready · L14,18,22,26 · 8 contrastive axes (native CUDA)";
 
@@ -476,6 +484,8 @@ void BraidBackend::pushStrandsState() {
         hm.append(row);
     }
     patch["strand_hear"] = hm;
+    patch["loop_passes"] = m_loopPasses;
+    patch["loop_mode"] = (m_loopPasses > 1) ? m_loopMode : QString("none");
 
     m_engine->setControl(patch);
 }
@@ -594,6 +604,7 @@ void BraidBackend::resetStrands() {
     m_mixAuto = true;
     m_strandCut = false;
     m_strandDeltaOff = false;
+    m_loopPasses = 1;
     ensureArraysForK(m_strandK);
     for (int i = 0; i < m_strandK; ++i) {
         m_mixWeights[i] = 1.0 / double(m_strandK);
@@ -601,6 +612,22 @@ void BraidBackend::resetStrands() {
         m_valueOffMask[i] = false;
     }
     setHearPreset("all");
+    emit strandsChanged();
+    m_strandsDebounce.start();
+}
+
+void BraidBackend::setLoopPasses(int passes) {
+    passes = std::clamp(passes, 1, 4);
+    if (m_loopPasses == passes) return;
+    m_loopPasses = passes;
+    emit strandsChanged();
+    m_strandsDebounce.start();
+}
+
+void BraidBackend::setLoopMode(const QString &mode) {
+    if (mode != "strand" && mode != "torus") return;
+    if (m_loopMode == mode) return;
+    m_loopMode = mode;
     emit strandsChanged();
     m_strandsDebounce.start();
 }

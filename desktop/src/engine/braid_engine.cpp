@@ -254,13 +254,37 @@ void BraidEngine::freeModelWeights() {
     gpuFree(m_merge.upW); m_merge.upW = nullptr;
     gpuFree(m_merge.downW); m_merge.downW = nullptr;
     m_merge.present = false;
+
+    gpuFree(m_torus.passEmbed); m_torus.passEmbed = nullptr;
+    gpuFree(m_torus.passGate); m_torus.passGate = nullptr;
+    gpuFree(m_torus.bridgeNorm); m_torus.bridgeNorm = nullptr;
+    gpuFree(m_torus.outA); m_torus.outA = nullptr;
+    gpuFree(m_torus.outB); m_torus.outB = nullptr;
+    for (auto &kv : m_torus.layerDeltas) {
+        gpuFree(kv.second.oA); gpuFree(kv.second.oB);
+        gpuFree(kv.second.downA); gpuFree(kv.second.downB);
+    }
+    m_torus.layerDeltas.clear();
+    m_torus.passGateHost.clear();
+    m_torus.present = false;
+    m_torus.maxPasses = 1;
+
     m_loaded = false;
 }
 
 void BraidEngine::freeScratchAndCache() {
     gpuFree(m_dIds); m_dIds = nullptr;
     gpuFree(m_dTicks); m_dTicks = nullptr;
-    for (int i = 0; i < 8; ++i) { gpuFree(m_dCommitted[i]); m_dCommitted[i] = nullptr; }
+    for (int i = 0; i < 8; ++i) {
+        gpuFree(m_dCommitted[i]); m_dCommitted[i] = nullptr;
+        gpuFree(m_dSavedCommitted[i]); m_dSavedCommitted[i] = nullptr;
+    }
+    gpuFree(m_dTorusPrevPartial); m_dTorusPrevPartial = nullptr;
+    gpuFree(m_dTorusEntry); m_dTorusEntry = nullptr;
+    gpuFree(m_dTorusReentry); m_dTorusReentry = nullptr;
+    gpuFree(m_dTorusMerged); m_dTorusMerged = nullptr;
+    gpuFree(m_dTorusDeltaTmp); m_dTorusDeltaTmp = nullptr;
+    gpuFree(m_dDefaultPassGate); m_dDefaultPassGate = nullptr;
     gpuFree(m_dPartial); m_dPartial = nullptr;
     gpuFree(m_dPartial2); m_dPartial2 = nullptr;
     gpuFree(m_dH); m_dH = nullptr;
@@ -296,14 +320,15 @@ void BraidEngine::freeScratchAndCache() {
     for (auto *p : m_kvV) gpuFree(p);
     m_kvK.clear();
     m_kvV.clear();
-    for (auto &kv : m_linkKvK) gpuFree(kv.second);
-    for (auto &kv : m_linkKvV) gpuFree(kv.second);
+    for (auto &mp : m_linkKvK) for (auto &kv : mp) gpuFree(kv.second);
+    for (auto &mp : m_linkKvV) for (auto &kv : mp) gpuFree(kv.second);
     m_linkKvK.clear();
     m_linkKvV.clear();
     gpuFree(m_dLinkTicksCache); m_dLinkTicksCache = nullptr;
     gpuFree(m_dLinkValidCache); m_dLinkValidCache = nullptr;
     m_kvMaxB = 0;
     m_kvMaxSeq = 0;
+    m_kvMaxPasses = 0;
 }
 
 // ── HF Cache & Local Checkpoint Resolution ────────────────────────────────────
@@ -496,6 +521,13 @@ bool BraidEngine::loadModel(const std::string &revisionOrLocal, std::string *err
     m_cfg.strandBandEmbedScale = cj.value("strand_band_embed_scale").toString("abs").toStdString();
     m_cfg.strandTeam = cj.value("strand_team").toBool(true);
 
+    // Toroidal config (backwards-compatible defaults)
+    m_cfg.torusMode = cj.value("torus_mode").toString("none").toStdString();
+    m_cfg.torusPasses = std::clamp(cj.value("torus_passes").toInt(1), 1, 4);
+    m_cfg.torusStart = cj.value("torus_start").toInt(m_cfg.torusMode == "torus" ? m_cfg.strandBandStart : 18);
+    m_cfg.torusEnd = cj.value("torus_end").toInt(m_cfg.strandMergeLayer > 0 ? m_cfg.strandMergeLayer : 30);
+    m_cfg.torusDeltaRank = cj.value("torus_delta_rank").toInt(32);
+
     m_cfg.attnResBoundaries.clear();
     for (const QJsonValue &v : cj.value("attn_res_boundaries").toArray()) {
         m_cfg.attnResBoundaries.push_back(v.toInt());
@@ -615,6 +647,44 @@ bool BraidEngine::loadModel(const std::string &revisionOrLocal, std::string *err
         m_merge.smooth = 0.1f;
     }
 
+    // Upload optional Toroidal vertical-loop weights (torus.*)
+    if (st.has("torus.pass_gate")) {
+        m_torus.present = true;
+        const TensorMeta *gm = st.meta("torus.pass_gate");
+        m_torus.maxPasses = (gm && !gm->shape.empty()) ? int(gm->shape[0]) : m_cfg.torusPasses;
+        m_torus.passEmbed = uploadTensorBF16(st, "torus.pass_embed", m_gpu);
+        m_torus.bridgeNorm = uploadTensorBF16(st, "torus.bridge_norm", m_gpu);
+        if (st.has("torus.out_A") && st.has("torus.out_B")) {
+            m_torus.outRank = int(st.meta("torus.out_A")->shape[1]);
+            m_torus.outA = uploadTensorBF16(st, "torus.out_A", m_gpu);
+            m_torus.outB = uploadTensorBF16(st, "torus.out_B", m_gpu);
+        }
+
+        size_t gNum = size_t(gm->numel());
+        m_torus.passGateHost.resize(gNum, 0.0f);
+        const void *gp = st.dataPtr("torus.pass_gate");
+        if (gm->dtype == "F32") {
+            std::memcpy(m_torus.passGateHost.data(), gp, gNum * sizeof(float));
+        } else if (gm->dtype == "BF16") {
+            const uint16_t *u = static_cast<const uint16_t *>(gp);
+            for (size_t idx = 0; idx < gNum; ++idx) m_torus.passGateHost[idx] = bf16ToFloat(u[idx]);
+        }
+        m_torus.passGate = static_cast<float *>(gpuAlloc(gNum * sizeof(float)));
+        gpuMemcpyH2D(m_torus.passGate, m_torus.passGateHost.data(), gNum * sizeof(float), m_gpu.stream);
+
+        for (int i = m_cfg.torusStart; i < m_cfg.torusEnd; ++i) {
+            std::string tp = "layers." + std::to_string(i) + ".torus.";
+            if (!st.has(tp + "o_A")) continue;
+            TorusLayerDelta td{};
+            td.rank = m_cfg.torusDeltaRank;
+            td.oA = uploadTensorBF16(st, tp + "o_A", m_gpu);
+            td.oB = uploadTensorBF16(st, tp + "o_B", m_gpu);
+            td.downA = uploadTensorBF16(st, tp + "down_A", m_gpu);
+            td.downB = uploadTensorBF16(st, tp + "down_B", m_gpu);
+            m_torus.layerDeltas[i] = td;
+        }
+    }
+
     gpuSync(m_gpu.stream);
 
     // Load aliases
@@ -654,7 +724,12 @@ bool BraidEngine::ensureScratch(int maxB, int maxS) {
 
     // Free old scratch
     gpuFree(m_dIds); gpuFree(m_dTicks);
-    for (int i = 0; i < 8; ++i) { gpuFree(m_dCommitted[i]); m_dCommitted[i] = nullptr; }
+    for (int i = 0; i < 8; ++i) {
+        gpuFree(m_dCommitted[i]); m_dCommitted[i] = nullptr;
+        gpuFree(m_dSavedCommitted[i]); m_dSavedCommitted[i] = nullptr;
+    }
+    gpuFree(m_dTorusPrevPartial); gpuFree(m_dTorusEntry); gpuFree(m_dTorusReentry);
+    gpuFree(m_dTorusMerged); gpuFree(m_dTorusDeltaTmp); gpuFree(m_dDefaultPassGate);
     gpuFree(m_dPartial); gpuFree(m_dPartial2); gpuFree(m_dH); gpuFree(m_dNorm);
     gpuFree(m_dQ); gpuFree(m_dK); gpuFree(m_dV); gpuFree(m_dAttnOut); gpuFree(m_dProjOut);
     gpuFree(m_dGate); gpuFree(m_dUp); gpuFree(m_dDeltaTmp); gpuFree(m_dStateSum);
@@ -671,12 +746,25 @@ bool BraidEngine::ensureScratch(int maxB, int maxS) {
     const int Dh = m_cfg.headDim;
     const int K = std::max(1, m_cfg.strandK);
     const int rank = std::max(1, m_cfg.strandDeltaRank);
+    const int tRank = std::max(96, m_cfg.torusDeltaRank);
     size_t BS = size_t(newB) * newS;
 
     m_dIds = static_cast<int32_t *>(gpuAlloc(BS * sizeof(int32_t)));
     m_dTicks = static_cast<int32_t *>(gpuAlloc(BS * sizeof(int32_t)));
     for (int i = 0; i < 8; ++i) {
         m_dCommitted[i] = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
+        m_dSavedCommitted[i] = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
+    }
+    m_dTorusPrevPartial = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
+    m_dTorusEntry = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
+    m_dTorusReentry = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
+    m_dTorusMerged = static_cast<uint16_t *>(gpuAlloc(size_t(newS) * D * sizeof(uint16_t)));
+    m_dTorusDeltaTmp = static_cast<uint16_t *>(gpuAlloc(BS * tRank * sizeof(uint16_t)));
+    m_dDefaultPassGate = static_cast<float *>(gpuAlloc(size_t(K) * sizeof(float)));
+    {
+        // Gentle default gate (0.25 -> tanh(0.25)=0.245) when user toggles LOOP 2/3 live on an untrained base model
+        std::vector<float> dg(K, 0.25f);
+        gpuMemcpyH2D(m_dDefaultPassGate, dg.data(), dg.size() * sizeof(float), m_gpu.stream);
     }
     m_dPartial = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
     m_dPartial2 = static_cast<uint16_t *>(gpuAlloc(BS * D * sizeof(uint16_t)));
@@ -715,10 +803,12 @@ bool BraidEngine::ensureScratch(int maxB, int maxS) {
     return true;
 }
 
-bool BraidEngine::ensureKvCache(int maxB, int maxSeq) {
-    if (maxB <= m_kvMaxB && maxSeq <= m_kvMaxSeq) return true;
+bool BraidEngine::ensureKvCache(int maxB, int maxSeq, int maxPasses) {
+    maxPasses = std::clamp(maxPasses, 1, 4);
+    if (maxB <= m_kvMaxB && maxSeq <= m_kvMaxSeq && maxPasses <= m_kvMaxPasses) return true;
     int newB = std::max(maxB, std::max(m_cfg.strandK, 1));
     int newSeq = std::max(maxSeq, 1024);
+    int newP = std::max(maxPasses, std::max(m_kvMaxPasses, 1));
     if (newSeq < m_kvMaxSeq) newSeq = m_kvMaxSeq;
     if (newB < m_kvMaxB) newB = m_kvMaxB;
 
@@ -726,8 +816,8 @@ bool BraidEngine::ensureKvCache(int maxB, int maxSeq) {
     for (auto *p : m_kvV) gpuFree(p);
     m_kvK.clear();
     m_kvV.clear();
-    for (auto &kv : m_linkKvK) gpuFree(kv.second);
-    for (auto &kv : m_linkKvV) gpuFree(kv.second);
+    for (auto &mp : m_linkKvK) for (auto &kv : mp) gpuFree(kv.second);
+    for (auto &mp : m_linkKvV) for (auto &kv : mp) gpuFree(kv.second);
     m_linkKvK.clear();
     m_linkKvV.clear();
     gpuFree(m_dLinkTicksCache);
@@ -736,25 +826,37 @@ bool BraidEngine::ensureKvCache(int maxB, int maxSeq) {
     const int Hkv = m_cfg.numKvHeads;
     const int Hq = m_cfg.numHeads;
     const int Dh = m_cfg.headDim;
+    const int nL = m_cfg.numLayers;
+    const int bandS = m_cfg.strandBandStart;
+    const int bandE = m_cfg.strandMergeLayer > 0 ? m_cfg.strandMergeLayer : nL;
 
-    m_kvK.resize(m_cfg.numLayers, nullptr);
-    m_kvV.resize(m_cfg.numLayers, nullptr);
+    m_kvK.resize(size_t(newP) * nL, nullptr);
+    m_kvV.resize(size_t(newP) * nL, nullptr);
     size_t layerBytes = size_t(newB) * Hkv * newSeq * Dh * sizeof(uint16_t);
-    for (int i = 0; i < m_cfg.numLayers; ++i) {
-        m_kvK[i] = static_cast<uint16_t *>(gpuAlloc(layerBytes));
-        m_kvV[i] = static_cast<uint16_t *>(gpuAlloc(layerBytes));
+    for (int p = 0; p < newP; ++p) {
+        for (int i = 0; i < nL; ++i) {
+            // Pass 0 needs all layers; extra passes p>=1 only loop inside the strand band [bandS, bandE)
+            if (p > 0 && (i < bandS || i >= bandE)) continue;
+            m_kvK[size_t(p) * nL + i] = static_cast<uint16_t *>(gpuAlloc(layerBytes));
+            m_kvV[size_t(p) * nL + i] = static_cast<uint16_t *>(gpuAlloc(layerBytes));
+        }
     }
 
+    m_linkKvK.resize(newP);
+    m_linkKvV.resize(newP);
     size_t linkBytes = size_t(newB) * Hq * newSeq * Dh * sizeof(uint16_t);
-    for (int lyr : m_cfg.strandLinkLayers) {
-        m_linkKvK[lyr] = static_cast<uint16_t *>(gpuAlloc(linkBytes));
-        m_linkKvV[lyr] = static_cast<uint16_t *>(gpuAlloc(linkBytes));
+    for (int p = 0; p < newP; ++p) {
+        for (int lyr : m_cfg.strandLinkLayers) {
+            m_linkKvK[p][lyr] = static_cast<uint16_t *>(gpuAlloc(linkBytes));
+            m_linkKvV[p][lyr] = static_cast<uint16_t *>(gpuAlloc(linkBytes));
+        }
     }
     m_dLinkTicksCache = static_cast<int32_t *>(gpuAlloc(size_t(newB) * newSeq * sizeof(int32_t)));
     m_dLinkValidCache = static_cast<int32_t *>(gpuAlloc(size_t(newB) * newSeq * sizeof(int32_t)));
 
     m_kvMaxB = newB;
     m_kvMaxSeq = newSeq;
+    m_kvMaxPasses = newP;
     return true;
 }
 
@@ -787,6 +889,8 @@ void BraidEngine::setControl(const QJsonObject &patch) {
     if (patch.contains("strand_cut")) m_ctrl.strandCut = patch.value("strand_cut").toBool();
     if (patch.contains("strand_delta_off")) m_ctrl.strandDeltaOff = patch.value("strand_delta_off").toBool();
     if (patch.contains("energy_steps")) m_ctrl.energySteps = std::clamp(patch.value("energy_steps").toInt(2), 0, 6);
+    if (patch.contains("loop_passes")) m_ctrl.loopPasses = std::clamp(patch.value("loop_passes").toInt(0), 0, 4);
+    if (patch.contains("loop_mode")) m_ctrl.loopMode = patch.value("loop_mode").toString().toStdString();
 
     if (patch.contains("strand_hear")) {
         if (patch.value("strand_hear").isNull()) {
@@ -929,8 +1033,17 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
     const int posOffset = opts.useKvCache ? opts.posOffset : 0;
     const int totalKvLen = posOffset + S;
 
+    // Resolve active toroidal loop mode & pass count
+    std::string activeLoopMode = !m_ctrl.loopMode.empty() ? m_ctrl.loopMode : m_cfg.torusMode;
+    int activePasses = (m_ctrl.loopPasses > 0) ? m_ctrl.loopPasses : m_cfg.torusPasses;
+    if (!useStrands || activePasses <= 1 || activeLoopMode == "none" || activeLoopMode.empty()) {
+        activeLoopMode = "none";
+        activePasses = 1;
+    }
+    activePasses = std::clamp(activePasses, 1, 4);
+
     ensureScratch(B_in, S);
-    ensureKvCache(B_in, std::max(totalKvLen + 64, 1024));
+    ensureKvCache(B_in, std::max(totalKvLen + 64, 1024), activePasses);
     syncControlToGpu();
 
     // Upload input_ids and ticks/valid
@@ -999,13 +1112,27 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         }
     };
 
-    auto runStrandLink = [&](int lyrIdx) {
+    auto applyTorusDelta = [&](int lyrIdx, int passIdx, bool isO, const uint16_t *xIn, uint16_t *yOut, int inD, int outD) {
+        if (passIdx <= 0 || !m_torus.present) return;
+        auto it = m_torus.layerDeltas.find(lyrIdx);
+        if (it == m_torus.layerDeltas.end()) return;
+        const auto &td = it->second;
+        int pClamped = std::min(passIdx, m_torus.maxPasses - 1);
+        const uint16_t *A = (isO ? td.oA : td.downA) + size_t(pClamped) * td.rank * inD;
+        const uint16_t *B = (isO ? td.oB : td.downB) + size_t(pClamped) * outD * td.rank;
+        int N_tok = B_cur * S;
+        gpuLinearBF16(m_gpu, xIn, A, m_dTorusDeltaTmp, N_tok, td.rank, inD);
+        gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, B, yOut, N_tok, outD, td.rank, 1.0f, 1.0f);
+    };
+
+    auto runStrandLink = [&](int lyrIdx, int passIdx) {
         auto it = m_links.find(lyrIdx);
         if (it == m_links.end()) return;
         const LinkWeights &lw = it->second;
         int BK = B_cur;
         int N_tok = BK * S;
         int inner = Hq * Dh;
+        int pSlot = std::clamp(passIdx, 0, m_kvMaxPasses - 1);
 
         // state = sum(committed) + partial
         kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial, m_dStateSum, N_tok * D);
@@ -1025,15 +1152,17 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         gpuLinearBF16(m_gpu, m_dLinkHk, lw.vProj, m_dLinkV, N_tok, inner, D);
         kLinkGateValuesBF16(m_gpu.stream, m_dStateSum, lw.gateW, lw.gateB, m_dLinkV, BK, S, D, inner, 1e-6f);
 
-        // Append K, V into link KV cache [BK, Hq, maxSeq, Dh]
-        kAppendKvCacheBF16(m_gpu.stream, m_dLinkK, m_dLinkV,
-                           m_linkKvK[lyrIdx], m_linkKvV[lyrIdx],
+        // Append K, V into per-pass link KV cache [BK, Hq, maxSeq, Dh]
+        uint16_t *lkK = m_linkKvK[pSlot][lyrIdx];
+        uint16_t *lkV = m_linkKvV[pSlot][lyrIdx];
+        kAppendKvCacheBF16(m_gpu.stream, m_dLinkK, m_dLinkV, lkK, lkV,
                            posOffset, BK, S, Hq, m_kvMaxSeq, Dh);
 
         // Joint cross-strand attention (partners="all")
-        float *massPtr = opts.recordMass ? m_dLinkMass : nullptr;
+        bool recMassNow = opts.recordMass && (passIdx == activePasses - 1 || passIdx == 0);
+        float *massPtr = recMassNow ? m_dLinkMass : nullptr;
         kStrandLinkAttendBF16(m_gpu.stream,
-                              m_dLinkQ, m_linkKvK[lyrIdx], m_linkKvV[lyrIdx],
+                              m_dLinkQ, lkK, lkV,
                               lw.nullK, m_dLinkTicksCache, m_dLinkValidCache,
                               m_dHearMat, m_dValScaleMat,
                               m_dLinkOut, massPtr,
@@ -1044,11 +1173,10 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         float wScale = std::tanh(lw.alpha) * std::max(0.0f, lw.rEma);
         kAddScaledInplaceBF16(m_gpu.stream, m_dPartial, m_dProjOut, wScale, N_tok * D);
 
-        if (opts.recordMass) {
+        if (recMassNow) {
             std::vector<float> hostMass(size_t(BK) * Hq * S * (K + 1));
             gpuMemcpyD2H(hostMass.data(), m_dLinkMass, hostMass.size() * sizeof(float), m_gpu.stream);
             gpuSync(m_gpu.stream);
-            // Average over heads at last query position (S - 1) for episode 0
             std::vector<std::vector<float>> mat(K, std::vector<float>(K + 1, 0.0f));
             for (int r = 0; r < K; ++r) {
                 for (int h = 0; h < Hq; ++h) {
@@ -1060,11 +1188,7 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         }
     };
 
-    auto runStrandMerge = [&]() {
-        int BK = B_cur;
-        kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial, m_dStateSum, BK * S * D);
-
-        // Check manual mix vs learned merge
+    auto computeMergeWeights = [&](const uint16_t *stateBuf) {
         if (int(m_ctrl.mix.size()) == K) {
             float sum = 0.0f;
             for (float v : m_ctrl.mix) sum += std::max(0.0f, v);
@@ -1076,46 +1200,50 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
             }
             gpuMemcpyH2D(m_dMergeW, wHost.data(), wHost.size() * sizeof(float), m_gpu.stream);
             out.mergeW = std::move(wHost);
-        } else {
-            // Determine present subset
-            bool isSubset = !m_ctrl.present.empty() && int(m_ctrl.present.size()) < K;
-            int Kp = isSubset ? int(m_ctrl.present.size()) : K;
-            int32_t *presDev = nullptr;
-            uint16_t *upW = m_merge.upW;
-            uint16_t *downW = m_merge.downW;
+            return;
+        }
+        bool isSubset = !m_ctrl.present.empty() && int(m_ctrl.present.size()) < K;
+        int Kp = isSubset ? int(m_ctrl.present.size()) : K;
+        int32_t *presDev = nullptr;
+        uint16_t *upW = m_merge.upW;
+        uint16_t *downW = m_merge.downW;
 
-            if (isSubset) {
-                gpuMemcpyH2D(m_dPresentIdx, m_ctrl.present.data(), Kp * sizeof(int32_t), m_gpu.stream);
-                presDev = m_dPresentIdx;
-                // Slice upW columns [mlpDim, K*D] -> [mlpDim, Kp*D] and downW rows [K, mlpDim] -> [Kp, mlpDim]
-                int mlpDim = m_merge.mlpDim;
-                for (int row = 0; row < mlpDim; ++row) {
-                    for (int j = 0; j < Kp; ++j) {
-                        int k = m_ctrl.present[j];
-                        gpuMemcpyD2D(m_dMergeUpSubset + (size_t(row) * Kp + j) * D,
-                                     m_merge.upW + (size_t(row) * K + k) * D,
-                                     D * sizeof(uint16_t), m_gpu.stream);
-                    }
-                }
+        if (isSubset) {
+            gpuMemcpyH2D(m_dPresentIdx, m_ctrl.present.data(), Kp * sizeof(int32_t), m_gpu.stream);
+            presDev = m_dPresentIdx;
+            int mlpDim = m_merge.mlpDim;
+            for (int row = 0; row < mlpDim; ++row) {
                 for (int j = 0; j < Kp; ++j) {
                     int k = m_ctrl.present[j];
-                    gpuMemcpyD2D(m_dMergeDownSubset + size_t(j) * mlpDim,
-                                 m_merge.downW + size_t(k) * mlpDim,
-                                 mlpDim * sizeof(uint16_t), m_gpu.stream);
+                    gpuMemcpyD2D(m_dMergeUpSubset + (size_t(row) * Kp + j) * D,
+                                 m_merge.upW + (size_t(row) * K + k) * D,
+                                 D * sizeof(uint16_t), m_gpu.stream);
                 }
-                upW = m_dMergeUpSubset;
-                downW = m_dMergeDownSubset;
             }
-
-            kMergePackNormBF16(m_gpu.stream, m_dStateSum, presDev, m_dMergeZ, B_ep, K, Kp, S, D, 1e-6f);
-            gpuLinearBF16(m_gpu, m_dMergeZ, upW, m_dMergeMid, B_ep * S, m_merge.mlpDim, Kp * D);
-            kSiluInplaceBF16(m_gpu.stream, m_dMergeMid, B_ep * S * m_merge.mlpDim);
-            gpuLinearBF16(m_gpu, m_dMergeMid, downW, m_dMergeLogits, B_ep * S, Kp, m_merge.mlpDim);
-            kMergeSoftmaxBF16ToF32(m_gpu.stream, m_dMergeLogits, presDev, m_dMergeW, B_ep, S, K, Kp, m_merge.smooth);
-
-            out.mergeW.resize(size_t(B_ep) * S * K);
-            gpuMemcpyD2H(out.mergeW.data(), m_dMergeW, out.mergeW.size() * sizeof(float), m_gpu.stream);
+            for (int j = 0; j < Kp; ++j) {
+                int k = m_ctrl.present[j];
+                gpuMemcpyD2D(m_dMergeDownSubset + size_t(j) * mlpDim,
+                             m_merge.downW + size_t(k) * mlpDim,
+                             mlpDim * sizeof(uint16_t), m_gpu.stream);
+            }
+            upW = m_dMergeUpSubset;
+            downW = m_dMergeDownSubset;
         }
+
+        kMergePackNormBF16(m_gpu.stream, stateBuf, presDev, m_dMergeZ, B_ep, K, Kp, S, D, 1e-6f);
+        gpuLinearBF16(m_gpu, m_dMergeZ, upW, m_dMergeMid, B_ep * S, m_merge.mlpDim, Kp * D);
+        kSiluInplaceBF16(m_gpu.stream, m_dMergeMid, B_ep * S * m_merge.mlpDim);
+        gpuLinearBF16(m_gpu, m_dMergeMid, downW, m_dMergeLogits, B_ep * S, Kp, m_merge.mlpDim);
+        kMergeSoftmaxBF16ToF32(m_gpu.stream, m_dMergeLogits, presDev, m_dMergeW, B_ep, S, K, Kp, m_merge.smooth);
+
+        out.mergeW.resize(size_t(B_ep) * S * K);
+        gpuMemcpyD2H(out.mergeW.data(), m_dMergeW, out.mergeW.size() * sizeof(float), m_gpu.stream);
+    };
+
+    auto runStrandMerge = [&]() {
+        int BK = B_cur;
+        kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial, m_dStateSum, BK * S * D);
+        computeMergeWeights(m_dStateSum);
 
         // Combine every committed block AND partial from [B_ep*K, S, D] -> [B_ep, S, D]
         for (int c = 0; c < nCommitted; ++c) {
@@ -1131,16 +1259,175 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         deltasActive = false;
     };
 
-    // ── Block AttnRes Forward Loop ────────────────────────────────────────────
+    auto runLayer = [&](int i, int passIdx, bool preAttnAlreadyRouted, bool allowCapture) {
+        const auto &L = m_layers[i];
+        int N_tok = B_cur * S;
+        int pSlot = (passIdx > 0 && m_kvK[size_t(passIdx) * m_cfg.numLayers + i] != nullptr) ? passIdx : 0;
+        uint16_t *kvK = m_kvK[size_t(pSlot) * m_cfg.numLayers + i];
+        uint16_t *kvV = m_kvV[size_t(pSlot) * m_cfg.numLayers + i];
+
+        if (!preAttnAlreadyRouted) {
+            kEnergyRouteBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial,
+                             L.attnResQw, L.attnResWU, L.attnResSigma,
+                             m_dH, N_tok, D, rEnergy, eSteps, eps);
+        }
+
+        // Attention sublayer
+        kRmsNormBF16(m_gpu.stream, m_dH, L.attnNorm, m_dNorm, N_tok, D, eps);
+        gpuLinearBF16(m_gpu, m_dNorm, L.qProj, m_dQ, N_tok, Hq * Dh, D);
+        gpuLinearBF16(m_gpu, m_dNorm, L.kProj, m_dK, N_tok, Hkv * Dh, D);
+        gpuLinearBF16(m_gpu, m_dNorm, L.vProj, m_dV, N_tok, Hkv * Dh, D);
+
+        kQkNormRopeBF16(m_gpu.stream, m_dQ, m_dK, L.qNorm, L.kNorm,
+                        nullptr, posOffset, B_cur, S, Hq, Hkv, Dh, eps, m_cfg.ropeTheta);
+        kAppendKvCacheBF16(m_gpu.stream, m_dK, m_dV, kvK, kvV,
+                           posOffset, B_cur, S, Hkv, m_kvMaxSeq, Dh);
+        kGqaAttentionBF16(m_gpu.stream, m_dQ, kvK, kvV, m_dAttnOut,
+                          B_cur, S, posOffset, Hq, Hkv, m_kvMaxSeq, Dh);
+
+        gpuLinearBF16(m_gpu, m_dAttnOut, L.oProj, m_dProjOut, N_tok, D, Hq * Dh);
+        if (deltasActive && L.hasDelta) applyDelta(L.dO, m_dAttnOut, m_dProjOut);
+        applyTorusDelta(i, passIdx, true, m_dAttnOut, m_dProjOut, Hq * Dh, D);
+        kAddInplaceBF16(m_gpu.stream, m_dPartial, m_dProjOut, N_tok * D);
+
+        // Live steering hooks right after attn_sublayer
+        if (m_egvActive && i == m_ctrl.leverLayer && m_dEgvCombined) {
+            kAddBroadcastVecBF16(m_gpu.stream, m_dPartial, m_dEgvCombined, N_tok, D, 1.0f);
+        }
+        if (m_affectActive) {
+            auto ait = m_dAffectBias.find(i);
+            if (ait != m_dAffectBias.end() && ait->second) {
+                if (inStrands) {
+                    kAddPerStrandBiasBF16(m_gpu.stream, m_dPartial, nullptr, ait->second, B_ep, K, S, D, 1.0f);
+                } else {
+                    kAddBroadcastVecBF16(m_gpu.stream, m_dPartial, ait->second, N_tok, D, 1.0f);
+                }
+            }
+        }
+
+        // Pre-MLP routing & SwiGLU MLP sublayer
+        kEnergyRouteBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial,
+                         L.mlpResQw, L.mlpResWU, L.mlpResSigma,
+                         m_dH, N_tok, D, rEnergy, eSteps, eps);
+
+        kRmsNormBF16(m_gpu.stream, m_dH, L.ffnNorm, m_dNorm, N_tok, D, eps);
+        gpuLinearBF16(m_gpu, m_dNorm, L.gateProj, m_dGate, N_tok, FFN, D);
+        gpuLinearBF16(m_gpu, m_dNorm, L.upProj, m_dUp, N_tok, FFN, D);
+        if (deltasActive && L.hasDelta) {
+            applyDelta(L.dGate, m_dNorm, m_dGate);
+            applyDelta(L.dUp, m_dNorm, m_dUp);
+        }
+        kSiluMulBF16(m_gpu.stream, m_dGate, m_dUp, m_dGate, N_tok * FFN);
+        gpuLinearBF16(m_gpu, m_dGate, L.downProj, m_dProjOut, N_tok, D, FFN);
+        if (deltasActive && L.hasDelta) applyDelta(L.dDown, m_dGate, m_dProjOut);
+        applyTorusDelta(i, passIdx, false, m_dGate, m_dProjOut, FFN, D);
+        kAddInplaceBF16(m_gpu.stream, m_dPartial, m_dProjOut, N_tok * D);
+
+        if (allowCapture && wantsCapture(i)) {
+            kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial, m_dStateSum, N_tok * D);
+            std::vector<uint16_t> hostBf(size_t(N_tok) * D);
+            gpuMemcpyD2H(hostBf.data(), m_dStateSum, hostBf.size() * sizeof(uint16_t), m_gpu.stream);
+            gpuSync(m_gpu.stream);
+            std::vector<float> cap(hostBf.size());
+            for (size_t idx = 0; idx < hostBf.size(); ++idx) cap[idx] = bf16ToFloat(hostBf[idx]);
+            out.captured[i] = std::move(cap);
+        }
+    };
+
+    auto getPassGatePtr = [&](int passIdx) -> const float * {
+        if (m_torus.present && m_torus.passGate && passIdx < m_torus.maxPasses) {
+            return m_torus.passGate + size_t(passIdx) * K;
+        }
+        return m_dDefaultPassGate;
+    };
+    auto getPassEmbedPtr = [&](int passIdx) -> const uint16_t * {
+        if (m_torus.present && m_torus.passEmbed && passIdx < m_torus.maxPasses) {
+            return m_torus.passEmbed + size_t(passIdx) * D;
+        }
+        return nullptr;
+    };
+
+    // ── Block AttnRes Forward Loop (with Dual-Mode Toroidal Looping) ──────────
+    int nCommBandEntry = 0;
+    const int bandEndLayer = m_cfg.strandMergeLayer > 0 ? m_cfg.strandMergeLayer : 30;
+
     for (const auto &br : blockRanges) {
         int bStart = br.first;
         int bEnd = br.second;
 
+        // Mode B ("torus"): right before L30 (mergeAt), feed Pass 0 consensus back to L10 for passes 1..M-1!
+        if (activeLoopMode == "torus" && activePasses >= 2 && inStrands && bStart == bandEndLayer && m_merge.present) {
+            size_t bkBytes = size_t(B_cur) * S * D * sizeof(uint16_t);
+            // Save Pass 0's pre-merge committed blocks & partial
+            for (int c = nCommBandEntry; c < nCommitted; ++c) {
+                gpuMemcpyD2D(m_dSavedCommitted[c], m_dCommitted[c], bkBytes, m_gpu.stream);
+            }
+            gpuMemcpyD2D(m_dTorusPrevPartial, m_dPartial, bkBytes, m_gpu.stream);
+            int savedNComm = nCommitted;
+
+            for (int p = 1; p < activePasses; ++p) {
+                // Compute Pass-(p-1) consensus state h_merged
+                kSumStackBF16(m_gpu.stream, m_dCommitted, savedNComm, m_dTorusPrevPartial, m_dStateSum, B_cur * S * D);
+                computeMergeWeights(m_dStateSum);
+                kStrandCombineBF16(m_gpu.stream, m_dMergeW, m_dStateSum, m_dTorusMerged, B_ep, K, S, D);
+
+                // Broadcast consensus -> all K strands and RMS-scale-match to L9 band entry
+                kBroadcastMergedToStrandsBF16(m_gpu.stream, m_dTorusMerged, m_dPartial2, B_ep, K, S, D);
+                kRmsScaleMatchBF16(m_gpu.stream, m_dPartial2, m_dTorusEntry,
+                                   m_torus.bridgeNorm, getPassEmbedPtr(p),
+                                   m_dPartial, B_cur * S, D, eps);
+
+                // Re-run band blocks [bandStart..bandEndLayer) at passIdx = p
+                nCommitted = nCommBandEntry;
+                for (const auto &tbr : blockRanges) {
+                    int tbS = tbr.first, tbE = tbr.second;
+                    if (tbS < bandStart || tbS >= bandEndLayer) continue;
+                    if (tbS == bandStart && m_strandEmbed) {
+                        kAddPerStrandBiasBF16(m_gpu.stream, m_dPartial, m_strandEmbed, nullptr, B_ep, K, S, D, 1.0f);
+                    }
+                    const auto &Lb = m_layers[tbS];
+                    kEnergyRouteBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial,
+                                     Lb.attnResQw, Lb.attnResWU, Lb.attnResSigma,
+                                     m_dH, B_cur * S, D, rEnergy, eSteps, eps);
+                    gpuMemcpyD2D(m_dCommitted[nCommitted], m_dPartial, bkBytes, m_gpu.stream);
+                    nCommitted++;
+                    gpuMemsetZero(m_dPartial, bkBytes, m_gpu.stream);
+
+                    for (int i = tbS; i < tbE; ++i) {
+                        if (linksActive && i != tbS && m_links.count(i - 1)) runStrandLink(i - 1, p);
+                        runLayer(i, p, i == tbS, p == activePasses - 1);
+                    }
+                    if (linksActive && m_links.count(tbE - 1)) runStrandLink(tbE - 1, p);
+                }
+
+                // Restore Pass-0 committed blocks and gate-blend refined band delta into m_dTorusPrevPartial
+                for (int c = nCommBandEntry; c < savedNComm; ++c) {
+                    gpuMemcpyD2D(m_dCommitted[c], m_dSavedCommitted[c], bkBytes, m_gpu.stream);
+                }
+                nCommitted = savedNComm;
+                kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial,
+                                        getPassGatePtr(p), B_ep, K, S, D);
+                if (m_torus.present && m_torus.outA && m_torus.outB && p < m_torus.maxPasses) {
+                    int rO = m_torus.outRank;
+                    kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, m_dNorm, B_cur * S, D, eps);
+                    gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(p) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
+                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(p) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
+                }
+            }
+            gpuMemcpyD2D(m_dPartial, m_dTorusPrevPartial, bkBytes, m_gpu.stream);
+        }
+
         if (mergeAt && bStart == mergeAt) {
             runStrandMerge();
         }
-        if (bandStart && bStart == bandStart && m_strandEmbed) {
-            kAddPerStrandBiasBF16(m_gpu.stream, m_dPartial, m_strandEmbed, nullptr, B_ep, K, S, D, 1.0f);
+        if (bandStart && bStart == bandStart) {
+            if (activeLoopMode == "torus" && activePasses >= 2 && inStrands) {
+                gpuMemcpyD2D(m_dTorusEntry, m_dPartial, size_t(B_cur) * S * D * sizeof(uint16_t), m_gpu.stream);
+                nCommBandEntry = nCommitted;
+            }
+            if (m_strandEmbed) {
+                kAddPerStrandBiasBF16(m_gpu.stream, m_dPartial, m_strandEmbed, nullptr, B_ep, K, S, D, 1.0f);
+            }
         }
 
         // Boundary pre-attention routing (uses PREVIOUS committed blocks)
@@ -1158,89 +1445,54 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
         nCommitted++;
         gpuMemsetZero(m_dPartial, size_t(B_cur) * S * D * sizeof(uint16_t), m_gpu.stream);
 
-        for (int i = bStart; i < bEnd; ++i) {
-            const auto &L = m_layers[i];
+        // Pass 0 execution of this block
+        bool isStrandLoopBlock = (activeLoopMode == "strand" && activePasses >= 2 && inStrands &&
+                                  bStart == m_cfg.torusStart && bEnd == bandEndLayer);
 
-            if (linksActive && i != bStart && m_links.count(i - 1)) {
-                runStrandLink(i - 1);
-            }
+        for (int i = bStart; i < bEnd; ++i) {
+            if (linksActive && i != bStart && m_links.count(i - 1)) runStrandLink(i - 1, 0);
             if (bandStart && i == bandStart && i != bStart && m_strandEmbed) {
                 kAddPerStrandBiasBF16(m_gpu.stream, m_dPartial, m_strandEmbed, nullptr, B_ep, K, S, D, 1.0f);
             }
-            if (i != bStart) {
-                kEnergyRouteBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial,
-                                 L.attnResQw, L.attnResWU, L.attnResSigma,
-                                 m_dH, B_cur * S, D, rEnergy, eSteps, eps);
-            }
+            runLayer(i, 0, i == bStart, !isStrandLoopBlock);
+        }
+        if (linksActive && m_links.count(bEnd - 1)) runStrandLink(bEnd - 1, 0);
 
-            // ── Attention Sublayer ────────────────────────────────────────────
-            int N_tok = B_cur * S;
-            kRmsNormBF16(m_gpu.stream, m_dH, L.attnNorm, m_dNorm, N_tok, D, eps);
-            gpuLinearBF16(m_gpu, m_dNorm, L.qProj, m_dQ, N_tok, Hq * Dh, D);
-            gpuLinearBF16(m_gpu, m_dNorm, L.kProj, m_dK, N_tok, Hkv * Dh, D);
-            gpuLinearBF16(m_gpu, m_dNorm, L.vProj, m_dV, N_tok, Hkv * Dh, D);
+        // Mode A ("strand"): loop individual diverged strands through [18..29] for passes 1..M-1!
+        if (isStrandLoopBlock) {
+            size_t bkBytes = size_t(B_cur) * S * D * sizeof(uint16_t);
+            int cSlot = nCommitted - 1;
+            gpuMemcpyD2D(m_dSavedCommitted[cSlot], m_dCommitted[cSlot], bkBytes, m_gpu.stream);
+            gpuMemcpyD2D(m_dTorusPrevPartial, m_dPartial, bkBytes, m_gpu.stream);
 
-            kQkNormRopeBF16(m_gpu.stream, m_dQ, m_dK, L.qNorm, L.kNorm,
-                            nullptr, posOffset, B_cur, S, Hq, Hkv, Dh, eps, m_cfg.ropeTheta);
-            kAppendKvCacheBF16(m_gpu.stream, m_dK, m_dV, m_kvK[i], m_kvV[i],
-                               posOffset, B_cur, S, Hkv, m_kvMaxSeq, Dh);
-            kGqaAttentionBF16(m_gpu.stream, m_dQ, m_kvK[i], m_kvV[i], m_dAttnOut,
-                              B_cur, S, posOffset, Hq, Hkv, m_kvMaxSeq, Dh);
+            for (int p = 1; p < activePasses; ++p) {
+                kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dTorusPrevPartial, m_dStateSum, B_cur * S * D);
+                kRmsScaleMatchBF16(m_gpu.stream, m_dStateSum, m_dSavedCommitted[cSlot],
+                                   m_torus.bridgeNorm, getPassEmbedPtr(p),
+                                   m_dTorusReentry, B_cur * S, D, eps);
 
-            gpuLinearBF16(m_gpu, m_dAttnOut, L.oProj, m_dProjOut, N_tok, D, Hq * Dh);
-            if (deltasActive && L.hasDelta) {
-                applyDelta(L.dO, m_dAttnOut, m_dProjOut);
-            }
-            kAddInplaceBF16(m_gpu.stream, m_dPartial, m_dProjOut, N_tok * D);
+                // Temporarily swap boundary source cSlot -> RMS-matched re-entry state
+                gpuMemcpyD2D(m_dCommitted[cSlot], m_dTorusReentry, bkBytes, m_gpu.stream);
+                gpuMemsetZero(m_dPartial, bkBytes, m_gpu.stream);
 
-            // Live steering hooks right after attn_sublayer
-            if (m_egvActive && i == m_ctrl.leverLayer && m_dEgvCombined) {
-                kAddBroadcastVecBF16(m_gpu.stream, m_dPartial, m_dEgvCombined, N_tok, D, 1.0f);
-            }
-            if (m_affectActive) {
-                auto ait = m_dAffectBias.find(i);
-                if (ait != m_dAffectBias.end() && ait->second) {
-                    if (inStrands) {
-                        kAddPerStrandBiasBF16(m_gpu.stream, m_dPartial, nullptr, ait->second, B_ep, K, S, D, 1.0f);
-                    } else {
-                        // Plain/merged mode uses row 0 ("all") affect vector
-                        kAddBroadcastVecBF16(m_gpu.stream, m_dPartial, ait->second, N_tok, D, 1.0f);
-                    }
+                for (int i = bStart; i < bEnd; ++i) {
+                    if (linksActive && i != bStart && m_links.count(i - 1)) runStrandLink(i - 1, p);
+                    runLayer(i, p, false, p == activePasses - 1);
+                }
+                if (linksActive && m_links.count(bEnd - 1)) runStrandLink(bEnd - 1, p);
+
+                // Restore original boundary source and gate-blend refined delta per-strand!
+                gpuMemcpyD2D(m_dCommitted[cSlot], m_dSavedCommitted[cSlot], bkBytes, m_gpu.stream);
+                kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial,
+                                        getPassGatePtr(p), B_ep, K, S, D);
+                if (m_torus.present && m_torus.outA && m_torus.outB && p < m_torus.maxPasses) {
+                    int rO = m_torus.outRank;
+                    kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, m_dNorm, B_cur * S, D, eps);
+                    gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(p) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
+                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(p) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
                 }
             }
-
-            // ── Pre-MLP Routing & SwiGLU MLP Sublayer ─────────────────────────
-            kEnergyRouteBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial,
-                             L.mlpResQw, L.mlpResWU, L.mlpResSigma,
-                             m_dH, N_tok, D, rEnergy, eSteps, eps);
-
-            kRmsNormBF16(m_gpu.stream, m_dH, L.ffnNorm, m_dNorm, N_tok, D, eps);
-            gpuLinearBF16(m_gpu, m_dNorm, L.gateProj, m_dGate, N_tok, FFN, D);
-            gpuLinearBF16(m_gpu, m_dNorm, L.upProj, m_dUp, N_tok, FFN, D);
-            if (deltasActive && L.hasDelta) {
-                applyDelta(L.dGate, m_dNorm, m_dGate);
-                applyDelta(L.dUp, m_dNorm, m_dUp);
-            }
-            kSiluMulBF16(m_gpu.stream, m_dGate, m_dUp, m_dGate, N_tok * FFN);
-            gpuLinearBF16(m_gpu, m_dGate, L.downProj, m_dProjOut, N_tok, D, FFN);
-            if (deltasActive && L.hasDelta) {
-                applyDelta(L.dDown, m_dGate, m_dProjOut);
-            }
-            kAddInplaceBF16(m_gpu.stream, m_dPartial, m_dProjOut, N_tok * D);
-
-            if (wantsCapture(i)) {
-                kSumStackBF16(m_gpu.stream, m_dCommitted, nCommitted, m_dPartial, m_dStateSum, N_tok * D);
-                std::vector<uint16_t> hostBf(size_t(N_tok) * D);
-                gpuMemcpyD2H(hostBf.data(), m_dStateSum, hostBf.size() * sizeof(uint16_t), m_gpu.stream);
-                gpuSync(m_gpu.stream);
-                std::vector<float> cap(hostBf.size());
-                for (size_t idx = 0; idx < hostBf.size(); ++idx) cap[idx] = bf16ToFloat(hostBf[idx]);
-                out.captured[i] = std::move(cap);
-            }
-        }
-
-        if (linksActive && m_links.count(bEnd - 1)) {
-            runStrandLink(bEnd - 1);
+            gpuMemcpyD2D(m_dPartial, m_dTorusPrevPartial, bkBytes, m_gpu.stream);
         }
     }
 
@@ -1483,6 +1735,14 @@ QJsonObject BraidEngine::stateJson() const {
     o["strand_k_grown"] = m_cfg.strandKGrown;
     o["num_layers"] = m_cfg.numLayers;
     o["hidden_size"] = m_cfg.hiddenSize;
+    o["torus_mode"] = QString::fromStdString(m_cfg.torusMode);
+    o["torus_passes"] = m_cfg.torusPasses;
+    o["torus_present"] = m_torus.present;
+    if (m_torus.present && !m_torus.passGateHost.empty()) {
+        QJsonArray ga;
+        for (float g : m_torus.passGateHost) ga.append(std::round(double(std::tanh(g)) * 10000.0) / 10000.0);
+        o["torus_gates"] = ga;
+    }
 
     QJsonArray al;
     for (const auto &a : m_aliases) al.append(QString::fromStdString(a));
@@ -1496,6 +1756,8 @@ QJsonObject BraidEngine::stateJson() const {
     ctrl["strand_cut"] = m_ctrl.strandCut;
     ctrl["strand_delta_off"] = m_ctrl.strandDeltaOff;
     ctrl["energy_steps"] = m_ctrl.energySteps;
+    ctrl["loop_passes"] = (m_ctrl.loopPasses > 0) ? m_ctrl.loopPasses : m_cfg.torusPasses;
+    ctrl["loop_mode"] = QString::fromStdString(!m_ctrl.loopMode.empty() ? m_ctrl.loopMode : m_cfg.torusMode);
     QJsonArray vo;
     for (int x : m_ctrl.valueOff) vo.append(x);
     ctrl["value_off"] = vo;

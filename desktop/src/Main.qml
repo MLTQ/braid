@@ -192,6 +192,30 @@ ApplicationWindow {
                     }
                 }
 
+                // Quick TOROIDAL LOOP badge
+                Rectangle {
+                    Layout.preferredHeight: 26
+                    Layout.preferredWidth: lpTxt.implicitWidth + 16
+                    radius: Math.min(4, theme.radius)
+                    color: backend.loopPasses > 1 ? Qt.rgba(0.65, 0.55, 0.98, 0.22) : "#141a27"
+                    border.width: 1
+                    border.color: backend.loopPasses > 1 ? "#a78bfa" : panelBorder
+                    Text {
+                        id: lpTxt
+                        anchors.centerIn: parent
+                        font.family: "monospace"
+                        font.pixelSize: 10
+                        font.bold: backend.loopPasses > 1
+                        color: backend.loopPasses > 1 ? "#c4b5fd" : textMuted
+                        text: backend.loopPasses > 1 ? ("LOOP " + backend.loopPasses + "× " + backend.loopMode.toUpperCase()) : "LOOP 1×"
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: backend.setLoopPasses((backend.loopPasses % 3) + 1)
+                    }
+                }
+
                 // Launch / Stop button
                 Rectangle {
                     Layout.preferredHeight: 28
@@ -211,7 +235,7 @@ ApplicationWindow {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.launchServer()
+                        onClicked: backend.running ? backend.stopServer() : backend.launchServer()
                     }
                 }
 
@@ -493,6 +517,42 @@ ApplicationWindow {
                                 border.width: 1; border.color: backend.strandDeltaOff ? "#fbbf24" : panelBorder
                                 Text { anchors.centerIn: parent; text: backend.strandDeltaOff ? "● DELTAS OFF" : "○ DELTAS OFF"; font.family: "monospace"; font.pixelSize: 9; font.bold: backend.strandDeltaOff; color: backend.strandDeltaOff ? "#fbbf24" : textMuted }
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.toggleDeltas() }
+                            }
+                        }
+
+                        // ── TOROIDAL VERTICAL LOOP (2D DEPTH) ──
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "TOROIDAL LOOP"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: "#c4b5fd" }
+                            Item { Layout.fillWidth: true }
+                            Text { text: backend.loopPasses + "× · " + backend.loopMode.toUpperCase(); font.family: "monospace"; font.pixelSize: 9; color: textMuted }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Repeater {
+                                model: [1, 2, 3]
+                                delegate: Rectangle {
+                                    Layout.preferredWidth: 34; Layout.preferredHeight: 24
+                                    radius: Math.min(4, theme.radius)
+                                    property bool act: backend.loopPasses === modelData
+                                    color: act ? Qt.rgba(0.65, 0.55, 0.98, 0.24) : "#131926"
+                                    border.width: 1; border.color: act ? "#a78bfa" : panelBorder
+                                    Text { anchors.centerIn: parent; text: modelData + "×"; font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? "#c4b5fd" : textMuted }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.setLoopPasses(modelData) }
+                                }
+                            }
+                            Repeater {
+                                model: ["strand", "torus"]
+                                delegate: Rectangle {
+                                    Layout.fillWidth: true; Layout.preferredHeight: 24
+                                    radius: Math.min(4, theme.radius)
+                                    property bool act: backend.loopMode === modelData
+                                    color: act ? Qt.rgba(0.22, 0.74, 0.97, 0.20) : "#131926"
+                                    border.width: 1; border.color: act ? "#38bdf8" : panelBorder
+                                    Text { anchors.centerIn: parent; text: modelData.toUpperCase(); font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? "#38bdf8" : textMuted }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.setLoopMode(modelData) }
+                                }
                             }
                         }
 

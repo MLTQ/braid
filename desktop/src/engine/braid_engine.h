@@ -47,7 +47,35 @@ struct ModelConfig {
     std::string strandBandEmbedScale = "abs";
     bool strandTeam = true;
 
+    // Toroidal vertical looping ("none" | "strand" | "torus")
+    std::string torusMode = "none";
+    int torusPasses = 1;
+    int torusStart = 18;
+    int torusEnd = 30;
+    int torusDeltaRank = 32;
+
     QJsonObject rawJson;
+};
+
+struct TorusLayerDelta {
+    uint16_t *oA = nullptr;    // [maxPasses, r, D]
+    uint16_t *oB = nullptr;    // [maxPasses, D, r]
+    uint16_t *downA = nullptr; // [maxPasses, r, FFN]
+    uint16_t *downB = nullptr; // [maxPasses, D, r]
+    int rank = 0;
+};
+
+struct TorusWeights {
+    bool present = false;
+    int maxPasses = 1;
+    int outRank = 96;
+    uint16_t *passEmbed = nullptr;  // [maxPasses, D] BF16
+    float *passGate = nullptr;      // [maxPasses, K] F32 (per-pass, per-strand gamma)
+    uint16_t *bridgeNorm = nullptr; // [D] BF16
+    uint16_t *outA = nullptr;       // [maxPasses, outRank, D] BF16
+    uint16_t *outB = nullptr;       // [maxPasses, D, outRank] BF16 (zero-init!)
+    std::unordered_map<int, TorusLayerDelta> layerDeltas;
+    std::vector<float> passGateHost; // mirrored host copy for UI telemetry
 };
 
 struct DeltaWeights {
@@ -119,6 +147,10 @@ struct ControlState {
     std::vector<float> mix;                     // empty = learned merge
     int energySteps = 2;
 
+    // Toroidal vertical loop live controls (0 / "" = use checkpoint defaults)
+    int loopPasses = 0;
+    std::string loopMode; // "" | "none" | "strand" | "torus"
+
     // EGV levers
     float v7 = 0.0f;
     float vrep = 0.0f;
@@ -172,6 +204,22 @@ struct GrowConfig {
     float stage1Lr = 3e-4f;
     float stage2Lr = 1e-4f;
     std::string rowInit = "mean";
+};
+
+struct TorusTrainConfig {
+    std::string baseModel = "main";
+    std::string outputName = "torus-strand";
+    std::string mode = "strand"; // "strand" | "torus"
+    int maxPasses = 3;           // train passes 1..maxPasses (2 or 3)
+    int loopStart = 18;          // 18 for "strand", 10 for "torus"
+    int loopEnd = 30;
+    int deltaRank = 32;
+    int seqLen = 128;
+    int steps = 80;
+    float lr = 4e-4f;
+    float gateLr = 4e-3f;
+    std::vector<std::string> corpusPaths;
+    std::string inlineCorpus;
 };
 
 class BraidEngine {
@@ -234,6 +282,13 @@ public:
                                 std::atomic<bool> &cancelFlag,
                                 std::function<void(const QJsonObject &)> progressCb);
 
+    // Native CUDA Toroidal Loop Trainer & Eval (in braid_torus.cpp)
+    QJsonObject trainToroidalModel(const TorusTrainConfig &tcfg,
+                                   std::atomic<bool> &cancelFlag,
+                                   std::function<void(const QJsonObject &)> progressCb = nullptr);
+    double evalPerplexity(const std::vector<std::vector<int32_t>> &valChunks,
+                          int overridePasses, const std::string &overrideMode);
+
     // Log callback (UI Logs tab)
     void setLogCallback(std::function<void(const std::string &)> cb) { m_logCb = std::move(cb); }
     void emitLog(const std::string &msg);
@@ -245,7 +300,7 @@ private:
     void freeModelWeights();
     void freeScratchAndCache();
     bool ensureScratch(int maxB, int maxS);
-    bool ensureKvCache(int maxB, int maxSeq);
+    bool ensureKvCache(int maxB, int maxSeq, int maxPasses = 1);
     void resetKvCache();
     void syncControlToGpu();
     void syncAffectToGpu();
@@ -294,6 +349,7 @@ private:
     std::vector<LayerWeights> m_layers;
     std::unordered_map<int, LinkWeights> m_links;
     MergeWeights m_merge;
+    TorusWeights m_torus;
 
     // Persistent GPU scratch buffers (resized lazily)
     int m_scratchMaxB = 0;
@@ -301,6 +357,13 @@ private:
     int32_t *m_dIds = nullptr;
     int32_t *m_dTicks = nullptr;
     uint16_t *m_dCommitted[8] = {};
+    uint16_t *m_dSavedCommitted[8] = {};
+    uint16_t *m_dTorusPrevPartial = nullptr;
+    uint16_t *m_dTorusEntry = nullptr;
+    uint16_t *m_dTorusReentry = nullptr;
+    uint16_t *m_dTorusMerged = nullptr;
+    uint16_t *m_dTorusDeltaTmp = nullptr;
+    float *m_dDefaultPassGate = nullptr;
     uint16_t *m_dPartial = nullptr;
     uint16_t *m_dPartial2 = nullptr;
     uint16_t *m_dH = nullptr;
@@ -335,13 +398,14 @@ private:
     float *m_dValScaleMat = nullptr;
     bool m_hearDirty = true;
 
-    // KV Cache on GPU (40 Transformer layers + 6 StrandLink layers)
+    // KV Cache on GPU (maxPasses x 40 Transformer layers + maxPasses x 6 StrandLink layers)
     int m_kvMaxB = 0;
     int m_kvMaxSeq = 0;
-    std::vector<uint16_t *> m_kvK;       // [40] each [maxB, Hkv, maxSeq, Dh]
-    std::vector<uint16_t *> m_kvV;       // [40] each [maxB, Hkv, maxSeq, Dh]
-    std::unordered_map<int, uint16_t *> m_linkKvK; // [6] each [maxB, H, maxSeq, Dh]
-    std::unordered_map<int, uint16_t *> m_linkKvV; // [6] each [maxB, H, maxSeq, Dh]
+    int m_kvMaxPasses = 0;
+    std::vector<uint16_t *> m_kvK;       // [maxPasses * numLayers] each [maxB, Hkv, maxSeq, Dh]
+    std::vector<uint16_t *> m_kvV;       // [maxPasses * numLayers] each [maxB, Hkv, maxSeq, Dh]
+    std::vector<std::unordered_map<int, uint16_t *>> m_linkKvK; // [maxPasses][lyr] each [maxB, H, maxSeq, Dh]
+    std::vector<std::unordered_map<int, uint16_t *>> m_linkKvV; // [maxPasses][lyr] each [maxB, H, maxSeq, Dh]
     int32_t *m_dLinkTicksCache = nullptr; // [maxB, maxSeq]
     int32_t *m_dLinkValidCache = nullptr; // [maxB, maxSeq]
 
