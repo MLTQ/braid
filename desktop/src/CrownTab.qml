@@ -18,6 +18,9 @@ Item {
     property bool loaded: false
     property bool crownEnabled: true
     property int crownPasses: 6
+    property string crownMode: "post-l23"
+    property double expertOverlap: 1.0
+    property var expertTopIds: [[], [], [], []]
     property bool cutLinks: false
     property bool mixAuto: true
     property var aliases: ["Analyst", "Builder", "Critic", "Synthesizer"]
@@ -53,6 +56,9 @@ Item {
                     root.loaded = !!j.loaded
                     root.crownEnabled = !!j.enabled
                     root.crownPasses = j.passes || 6
+                    root.crownMode = j.mode || "post-l23"
+                    root.expertOverlap = (j.expert_overlap !== undefined) ? j.expert_overlap : 1.0
+                    if (j.expert_top_ids && j.expert_top_ids.length === 4) root.expertTopIds = j.expert_top_ids
                     if (j.aliases && j.aliases.length === 4) root.aliases = j.aliases
                     if (j.last_merge_w && j.last_merge_w.length === 4) root.lastMergeW = j.last_merge_w
                     if (j.last_link_mass && j.last_link_mass.length === 4) root.lastLinkMass = j.last_link_mass
@@ -63,7 +69,9 @@ Item {
                         if (j.control.hear && j.control.hear.length === 4) root.hearMatrix = j.control.hear
                     }
                     root.statusMsg = root.loaded
-                        ? ("LIVE · Inkling-2-Mini Crown-Tori · " + root.crownPasses + "× Euler (Δt=1/" + root.crownPasses + ")")
+                        ? (root.crownMode === "deep-l18"
+                            ? ("LIVE · DEEP L18..L22 · " + root.crownPasses + "× Euler · " + ((1.0 - root.expertOverlap) * 100).toFixed(0) + "% Disjoint MoE")
+                            : ("LIVE · Post-L23 Crown-Tori · " + root.crownPasses + "× Euler (Δt=1/" + root.crownPasses + ")"))
                         : "Connected to ingine-serve, but no --crown-tori overlay loaded."
                 } catch (e) {
                     root.statusMsg = "Parse error: " + e
@@ -156,6 +164,13 @@ Item {
                         Text { text: "SQUIDLING CROWN TORI  ·  INKLING-2-MINI + 4 INDIVIDUATED EULER TORI (LIVE REMOTE)"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: "#c4b5fd" }
                         Item { Layout.fillWidth: true }
                         Rectangle {
+                            visible: root.loaded && root.crownMode === "deep-l18"
+                            height: 22; width: modeTxt.implicitWidth + 14; radius: 3
+                            color: Qt.rgba(0.22, 0.74, 0.97, 0.18)
+                            border.width: 1; border.color: "#38bdf8"
+                            Text { id: modeTxt; anchors.centerIn: parent; text: "DEEP L18..L22 · 128-MoE"; font.family: "monospace"; font.pixelSize: 9; font.bold: true; color: "#38bdf8" }
+                        }
+                        Rectangle {
                             height: 22; width: stTxt.implicitWidth + 14; radius: 3
                             color: root.loaded ? Qt.rgba(0.20, 0.83, 0.60, 0.18) : "#1a1f2e"
                             border.width: 1; border.color: root.loaded ? "#34d399" : panelBorder
@@ -241,7 +256,7 @@ Item {
                             Layout.fillWidth: true; spacing: 4
                             Text { text: "EULER LAPS:"; font.family: "monospace"; font.pixelSize: 9; color: textMuted }
                             Repeater {
-                                model: [1, 2, 4, 6, 8, 12]
+                                model: root.crownMode === "deep-l18" ? [1, 2, 3] : [1, 2, 4, 6, 8, 12]
                                 delegate: Rectangle {
                                     Layout.preferredWidth: 40; Layout.preferredHeight: 22; radius: 3
                                     property bool act: root.crownPasses === modelData
@@ -252,7 +267,7 @@ Item {
                                 }
                             }
                             Item { Layout.fillWidth: true }
-                            Text { text: "Δt = 1/" + root.crownPasses; font.family: "monospace"; font.pixelSize: 9; color: "#34d399" }
+                            Text { text: root.crownMode === "deep-l18" ? ("5L×" + root.crownPasses + " (" + (5 * root.crownPasses) + "L/strand)") : ("Δt = 1/" + root.crownPasses); font.family: "monospace"; font.pixelSize: 9; color: "#34d399" }
                         }
 
                         // 4 Specialist Tori Voice Bars + Solo buttons
@@ -366,6 +381,45 @@ Item {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── LIVE 128-EXPERT MoE NICHE RECRUITMENT (DEEP L18..L22 ONLY) ──
+            Rectangle {
+                visible: root.loaded && root.crownMode === "deep-l18"
+                Layout.fillWidth: true
+                Layout.preferredHeight: moeCol.implicitHeight + 18
+                radius: Math.min(4, theme.radius)
+                color: panelBg; border.width: 1; border.color: "#1e3a5f"
+
+                ColumnLayout {
+                    id: moeCol
+                    anchors.fill: parent; anchors.margins: 9; spacing: 6
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "L22 128-EXPERT NVFP4 MoE NICHE RECRUITMENT (LIVE TOP-8 EXPERTS PER TORUS)"; font.family: "monospace"; font.pixelSize: 9; font.bold: true; color: "#38bdf8" }
+                        Item { Layout.fillWidth: true }
+                        Text { text: "DISJOINT: " + ((1.0 - root.expertOverlap) * 100).toFixed(1) + "%  (overlap " + (root.expertOverlap * 100).toFixed(1) + "%)"; font.family: "monospace"; font.pixelSize: 9; font.bold: true; color: "#34d399" }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true; columns: 2; columnSpacing: 12; rowSpacing: 4
+                        Repeater {
+                            model: 4
+                            delegate: RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                property color c: root.selfColors[index % 4]
+                                property var ids: (root.expertTopIds && index < root.expertTopIds.length) ? root.expertTopIds[index] : []
+                                Text { text: root.aliases[index] + ":"; Layout.preferredWidth: 84; font.family: "monospace"; font.pixelSize: 9; font.bold: true; color: c }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: ids.length > 0 ? ("[" + ids.join(", ") + "]") : "—"
+                                    font.family: "monospace"; font.pixelSize: 9; color: textPrimary; elide: Text.ElideRight
                                 }
                             }
                         }
