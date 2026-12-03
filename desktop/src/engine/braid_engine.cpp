@@ -527,6 +527,7 @@ bool BraidEngine::loadModel(const std::string &revisionOrLocal, std::string *err
     m_cfg.torusStart = cj.value("torus_start").toInt(m_cfg.torusMode == "torus" ? m_cfg.strandBandStart : 18);
     m_cfg.torusEnd = cj.value("torus_end").toInt(m_cfg.strandMergeLayer > 0 ? m_cfg.strandMergeLayer : 30);
     m_cfg.torusDeltaRank = cj.value("torus_delta_rank").toInt(32);
+    m_cfg.torusEulerScale = cj.value("torus_euler_scale").toBool(false);
 
     m_cfg.attnResBoundaries.clear();
     for (const QJsonValue &v : cj.value("attn_res_boundaries").toArray()) {
@@ -1403,18 +1404,19 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
                 }
 
                 // Restore Pass-0 committed blocks and gate-blend refined band delta into m_dTorusPrevPartial
+                float stepDt = (m_cfg.torusEulerScale && activePasses > 1) ? (1.0f / float(activePasses - 1)) : 1.0f;
                 for (int c = nCommBandEntry; c < savedNComm; ++c) {
                     gpuMemcpyD2D(m_dCommitted[c], m_dSavedCommitted[c], bkBytes, m_gpu.stream);
                 }
                 nCommitted = savedNComm;
                 kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial,
-                                        getPassGatePtr(p), B_ep, K, S, D);
+                                        getPassGatePtr(p), B_ep, K, S, D, stepDt);
                 if (m_torus.present && m_torus.outA && m_torus.outB && m_torus.maxPasses > 0) {
                     int pClamped = std::min(p, m_torus.maxPasses - 1);
                     int rO = m_torus.outRank;
                     kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, m_dNorm, B_cur * S, D, eps);
                     gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(pClamped) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
-                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(pClamped) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
+                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(pClamped) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, stepDt, 1.0f);
                 }
             }
             gpuMemcpyD2D(m_dPartial, m_dTorusPrevPartial, bkBytes, m_gpu.stream);
@@ -1485,15 +1487,16 @@ bool BraidEngine::forward(const std::vector<int32_t> &ids,
                 if (linksActive && m_links.count(bEnd - 1)) runStrandLink(bEnd - 1, p);
 
                 // Restore original boundary source and gate-blend refined delta per-strand!
+                float stepDt = (m_cfg.torusEulerScale && activePasses > 1) ? (1.0f / float(activePasses - 1)) : 1.0f;
                 gpuMemcpyD2D(m_dCommitted[cSlot], m_dSavedCommitted[cSlot], bkBytes, m_gpu.stream);
                 kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial,
-                                        getPassGatePtr(p), B_ep, K, S, D);
+                                        getPassGatePtr(p), B_ep, K, S, D, stepDt);
                 if (m_torus.present && m_torus.outA && m_torus.outB && m_torus.maxPasses > 0) {
                     int pClamped = std::min(p, m_torus.maxPasses - 1);
                     int rO = m_torus.outRank;
                     kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, m_dNorm, B_cur * S, D, eps);
                     gpuLinearBF16(m_gpu, m_dNorm, m_torus.outA + size_t(pClamped) * rO * D, m_dTorusDeltaTmp, B_cur * S, rO, D);
-                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(pClamped) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, 1.0f, 1.0f);
+                    gpuLinearBF16(m_gpu, m_dTorusDeltaTmp, m_torus.outB + size_t(pClamped) * D * rO, m_dTorusPrevPartial, B_cur * S, D, rO, stepDt, 1.0f);
                 }
             }
             gpuMemcpyD2D(m_dPartial, m_dTorusPrevPartial, bkBytes, m_gpu.stream);

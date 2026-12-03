@@ -53,6 +53,7 @@ struct ModelConfig {
     int torusStart = 18;
     int torusEnd = 30;
     int torusDeltaRank = 32;
+    bool torusEulerScale = false;
 
     QJsonObject rawJson;
 };

@@ -261,14 +261,16 @@ void kRmsScaleMatchBF16(void *stream,
 void kBroadcastMergedToStrandsBF16(void *stream, const uint16_t *merged, uint16_t *out,
                                    int B_ep, int K, int S, int D);
 
-// Per-strand gated residual blend: dst[k] += tanh(gateF32[k]) * delta[k]
+// Per-strand gated residual blend: dst[k] += (scale * tanh(gateF32[k])) * delta[k]
 void kPerStrandGateBlendBF16(void *stream, uint16_t *dst, const uint16_t *delta,
-                             const float *gateF32, int B_ep, int K, int S, int D);
+                             const float *gateF32, int B_ep, int K, int S, int D,
+                             float scale = 1.0f);
 
 // Exact backward of per-strand gate blend: computes dDelta and accumulates dGateF32[K]
 void kPerStrandGateBwdBF16(void *stream, const uint16_t *dOut, const uint16_t *delta,
                            const float *gateF32, uint16_t *dDelta, float *dGateF32,
-                           int B_ep, int K, int S, int D);
+                           int B_ep, int K, int S, int D,
+                           float scale = 1.0f);
 
 // Backward of StrandMerge.combine wrt strand inputs: dStrands[b*K+k,s,d] = w[b,s,k] * dMerged[b,s,d]
 void kStrandCombineBwdInputBF16(void *stream, const float *w, const uint16_t *dMerged,

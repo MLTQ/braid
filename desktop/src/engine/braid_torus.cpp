@@ -580,15 +580,16 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
         const uint16_t *outABase = params[pIdx["torus.out_A"]].paramBF16;
         const uint16_t *outBBase = params[pIdx["torus.out_B"]].paramBF16;
 
+        const float stepDt = (activePasses > 1) ? (1.0f / float(activePasses - 1)) : 1.0f;
         auto applyOutBlend = [&](int p, bool saveThis) {
             int ws = wSlot(p);
             if (saveThis) gpuMemcpyD2D(dPassDelta, m_dPartial, ksBytes, m_gpu.stream);
-            kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial, passGateBase + size_t(ws) * K, 1, K, S, D);
+            kPerStrandGateBlendBF16(m_gpu.stream, m_dTorusPrevPartial, m_dPartial, passGateBase + size_t(ws) * K, 1, K, S, D, stepDt);
             uint16_t *normDst = saveThis ? dPassNorm : m_dNorm;
             uint16_t *midDst = saveThis ? dOutMid : m_dTorusDeltaTmp;
             kRmsNormBF16(m_gpu.stream, m_dPartial, nullptr, normDst, K * S, D, eps);
             gpuLinearBF16(m_gpu, normDst, outABase + size_t(ws) * outRank * D, midDst, K * S, outRank, D);
-            gpuLinearBF16(m_gpu, midDst, outBBase + size_t(ws) * D * outRank, m_dTorusPrevPartial, K * S, D, outRank, 1.0f, 1.0f);
+            gpuLinearBF16(m_gpu, midDst, outBBase + size_t(ws) * D * outRank, m_dTorusPrevPartial, K * S, D, outRank, stepDt, 1.0f);
         };
 
         for (const auto &br : blockRanges) {
@@ -727,12 +728,12 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
         // Backward through StrandMerge.combine -> per-strand gradient dGradKS [K*S, D]
         kStrandCombineBwdInputBF16(m_gpu.stream, m_dMergeW, dGradMerged, dGradKS, 1, K, S, D);
 
-        // Backward through per-strand gate blend + full-gradient out_A/out_B bridge!
+        // Backward through per-strand gate blend + full-gradient out_A/out_B bridge (Euler stepDt-scaled!)
         auto &gateParam = params[pIdx["torus.pass_gate"]];
         kPerStrandGateBwdBF16(m_gpu.stream, dGradKS, dPassDelta,
                               gateParam.masterF32 + size_t(trainWSlot) * K,
                               dGradDelta, gateParam.gradF32 + size_t(trainWSlot) * K,
-                              1, K, S, D);
+                              1, K, S, D, stepDt);
         {
             auto &pOA = params[pIdx["torus.out_A"]];
             auto &pOB = params[pIdx["torus.out_B"]];
@@ -741,10 +742,10 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
             float *gOB = pOB.gradF32 + size_t(trainWSlot) * D * outRank;
             const uint16_t *wOA = pOA.paramBF16 + size_t(trainWSlot) * outRank * D;
             const uint16_t *wOB = pOB.paramBF16 + size_t(trainWSlot) * D * outRank;
-            // gOB[D, outRank] += dGradKS^T @ dOutMid
-            gpuGemmBF16ToF32(m_gpu, true, false, dGradKS, dOutMid, gOB, D, outRank, N_ks_o, 1.0f, 1.0f);
-            // dOutMid[N_ks, outRank] = dGradKS @ wOB
-            gpuGemmBF16(m_gpu, false, false, dGradKS, wOB, dTmpR, N_ks_o, outRank, D);
+            // gOB[D, outRank] += stepDt * (dGradKS^T @ dOutMid)
+            gpuGemmBF16ToF32(m_gpu, true, false, dGradKS, dOutMid, gOB, D, outRank, N_ks_o, stepDt, 1.0f);
+            // dOutMid[N_ks, outRank] = stepDt * (dGradKS @ wOB)
+            gpuGemmBF16(m_gpu, false, false, dGradKS, wOB, dTmpR, N_ks_o, outRank, D, stepDt, 0.0f);
             // gOA[outRank, D] += dTmpR^T @ dPassNorm
             gpuGemmBF16ToF32(m_gpu, true, false, dTmpR, dPassNorm, gOA, outRank, D, N_ks_o, 1.0f, 1.0f);
             // dPassNorm = dTmpR @ wOA -> RMSNormBwd -> add into dGradDelta!
@@ -911,6 +912,7 @@ QJsonObject BraidEngine::trainToroidalModel(const TorusTrainConfig &tcfg,
     newCfg["torus_start"] = loopStart;
     newCfg["torus_end"] = loopEnd;
     newCfg["torus_delta_rank"] = tRank;
+    newCfg["torus_euler_scale"] = true;
     {
         QFile f(QString::fromStdString(outDir + "/config.json"));
         if (f.open(QIODevice::WriteOnly)) f.write(QJsonDocument(newCfg).toJson(QJsonDocument::Indented));
