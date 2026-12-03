@@ -752,7 +752,8 @@ ApplicationWindow {
                                 { id: 4, label: "[5] LOGS" },
                                 { id: 5, label: "[6] GROW" + (backend.growRunning ? "●" : "") },
                                 { id: 6, label: "[7] LENS" },
-                                { id: 7, label: "[8] AFFECT" + (backend.activeAffectCount > 0 ? ("(" + backend.activeAffectCount + ")") : "") }
+                                { id: 7, label: "[8] AFFECT" + (backend.activeAffectCount > 0 ? ("(" + backend.activeAffectCount + ")") : "") },
+                                { id: 8, label: "[9] CROWN" }
                             ]
                             delegate: Rectangle {
                                 Layout.preferredHeight: 24
@@ -804,6 +805,7 @@ ApplicationWindow {
                     GrowTab { accent: theme.accent; selfColors: win.selfColors }
                     LensTab { accent: theme.accent; selfColors: win.selfColors }
                     AffectTab { accent: theme.accent; selfColors: win.selfColors }
+                    CrownTab { accent: theme.accent; selfColors: win.selfColors }
                 }
             }
         }

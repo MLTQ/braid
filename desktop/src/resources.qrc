@@ -9,5 +9,6 @@
         <file>GrowTab.qml</file>
         <file>LensTab.qml</file>
         <file>AffectTab.qml</file>
+        <file>CrownTab.qml</file>
     </qresource>
 </RCC>
