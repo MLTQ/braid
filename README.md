@@ -1,76 +1,69 @@
 # Braid
 
-Native Linux/Omarchy Qt6 desktop runner, mechanistic interpretability workbench, and two-stage strand trainer for **Kotodama Strands** ([`anima-research/kotodama`](https://github.com/anima-research/kotodama), [`LuxiaSL/kotodama-strands-500m`](https://huggingface.co/LuxiaSL/kotodama-strands-500m)).
+**A self-contained, single-binary C++/CUDA + Qt6 studio for [Kotodama Strands](https://huggingface.co/LuxiaSL/kotodama-strands-500m) multi-self language models.**
 
-Braid runs plural language models whose middle layers split into multiple **selves** connected by cross-self attention **links** and a per-token **merge** choke point — letting you dial their voices, inspect inter-self attention mass, test causal lesions, build orthogonal steering levers, and grow brand-new selves from your own PDFs, textbooks, or novel characters on a single GPU.
+Zero Python. Zero PyTorch. Zero virtualenvs. Everything — SafeTensors mmap loading, SmolLM2 byte-level BPE tokenization, custom BF16/FP32 CUDA + cuBLAS forward & KV-cached decode kernels, 3D Optical Lenses, Per-Strand Affect steering, EGV Levers, native CUDA two-stage `grow_strands` training with `libpoppler-cpp` PDF ingestion, an embedded HTTP API (`--serve`), and an 8-tab Qt6 Quick desktop UI — compiles into a single **~1.7 MB** native binary (`/usr/bin/braid`).
 
-## Features
+---
 
-- **5 Published HF Revisions + Local Grown Checkpoints**: Hot-swap between `main` (5 selves, +1 grown), `shared`, `private`, `trunk`, `ctrl`, and any local checkpoint grown in `checkpoints/` (~1.5 GiB VRAM in BF16).
-- **`[1] WEAVE`**: Fronted generation with per-token `StrandMerge` (L30) self-attribution highlighting, live fronting share bar, hover `merge_w` + entropy inspection, and 1-click **4-Way Causal Lesion Compare** (`plain`, `links live`, `links cut`, `deltas off`).
-- **`[2] SELVES`**: Multi-Self Memory Lab with shared trunk (`tick -1`) + per-self private text/ticks (`0/1/2`), planted-secret transfer presets, parallel top-k next-token distributions, and parallel continuations.
-- **`[3] LINKS`**: Interactive $K \times K$ `strand_hear` reader × source hearing matrix (`ALL`, `RING`, `S0 BROADCAST`, `MUTE S0`, `ISOLATE ALL`), `link.value_off` value-only lesion switches, and a custom C++ 6-layer **Link Attention Mass** heatmap (`L11, L15, L19, L23, L26, L29` + Null Slot `Ø`).
-- **`[4] LEVERS`**: On-the-fly Kotodama **EGV** builder (`V7` entropy, `Vrep⊥V7` anti-loop, `Vmargin⊥`, `Veos⊥` projected onto `Cov(h)` eigenband `[16, 256)`), block-persistent AttnRes write rules (`K` / `N` / `S`), `decode`/`uniform` span control, and live geometric health (`RankMe`, anisotropy, residual RMS).
-- **`[5] LOGS`**: Live `braid-serve` console and OpenAI-compatible API (`/v1/completions`, `/v1/chat/completions`, default `:8011`) honoring Kotodama sampling laws.
-- **`[6] GROW`**: Two-stage Strands trainer ([`server/braid_grow.py`](server/braid_grow.py)) with native `xdg-desktop-portal` folder/file picker, fast cached PyMuPDF textbook ingestion, multi-character novel scene tick-clock parsing, live loss curve, and 1-click hot-loading:
-  - **Stage 1 (Private Identity)**: Freezes the trunk, links, and existing selves; trains only the new `*_grow` private deltas (`strand_cut = True`).
-  - **Stage 2 (Join the Room)**: Keeps existing selves' private deltas frozen; unfreezes `strand_links` + `strand_merge` under `shared` or `private` memory policy with general-text replay.
+## Architecture Highlights
 
-## Quickstart
+- **Exact Kotodama Strands Math in Native CUDA (`kernels.cu`, `braid_engine.cpp`)**:
+  - 40-layer GQA (`8Q / 4KV`, `d=1024`, `FFN=2816` SwiGLU, `QK-norm`, half-split FP32 `RoPE` $\theta=500000$, tied BF16 embeddings).
+  - **Block Attention Residuals** (`[0, 4, 10, 18, 30, 36]`) with fused **2-step Simplex Energy Routing** (`rank=32`).
+  - **`StrandDelta`** (`L10..L29`, rank 96 on `o, gate, up, down`) via strided batched cuBLAS GEMMs (`A`/`B` + `A_grow`/`B_grow`).
+  - **Joint `StrandLink`** (`L11, 15, 19, 23, 26, 29`, `partners="all"`, tick-RoPE $\theta=10000$, `src_k`, `trunk_k`, gated values, null slot, `strand_hear`, `value_off`, exact `record_mass`).
+  - **`StrandMerge`** (`L30`, smoothed softmax / `present` subset / manual `mix` voice dial).
+  - **Full $O(T)$ KV Caching** across all 40 transformer layers **and** all 6 `StrandLink` layers for fast fronted & multi-self decoding.
+- **Direct HuggingFace Cache + Auto-Download**: Reads `~/.cache/huggingface/hub/models--LuxiaSL--kotodama-strands-500m` directly via zero-copy `mmap` SafeTensors (and downloads `main`, `shared`, `private`, `trunk`, `ctrl` over HTTPS automatically if not yet cached).
+- **8-Tab Native Desktop Workbench (Qt6 Quick + Omarchy live theme)**:
+  1. **`[1] WEAVE`** — Real-time token streaming colored by winning self at Merge `L30`, live Voice Dial, and 4-way causal lesion matrix (`plain` vs `live` vs `cut` vs `no_deltas`).
+  2. **`[2] SELVES`** — Multi-Self Memory Lab: give each self its own branch text & tick clock (`-1` trunk, `0/1/2` branches), inspect next-token recall & parallel continuations.
+  3. **`[3] LINKS`** — Interactive $K \times K$ `strand_hear` matrix, `value_off` switches, and 6-layer live `LinkMassCanvas` attention-mass heatmaps.
+  4. **`[4] LEVERS`** — Native CUDA orthogonal EGV Bank (`V7`, `Vrep⊥V7`, `Vmargin⊥`, `Veos⊥`) + `RankMe` / anisotropy geometric health telemetry.
+  5. **`[5] LOGS`** — Live native CUDA engine console & embedded HTTP API status.
+  6. **`[6] GROW`** — Native CUDA two-stage `grow_strands` trainer (`A_grow`, `B_grow`, `strand_embed_grow`, `StrandMerge`), `libpoppler-cpp` PDF/MD/TXT corpus reader with SHA1 cache & dotfile filtering, native `xdg-desktop-portal` file/folder picker, and live loss chart.
+  7. **`[7] LENS`** — Interactive 3D **Surprisal Sphere** (3D PCA/SVD paths for every strand + Whole spine), Surprisal Waveform, Depth Bifurcation Ribbon (`L0→L39`), and Cohesion Matrix (cosine similarity + next-token JS divergence).
+  8. **`[8] AFFECT`** — 8-axis contrastive Affect Bank (`warmth`, `curiosity`, `urgency`, `playful`, `certainty`, `melancholy`, `poetic`, `defiance`) across `L14, 18, 22, 26` with independent per-strand emotional steering and ensemble presets.
 
-### Requirements
-- Linux with an NVIDIA GPU (CUDA 12.8+, runs comfortably on 8–24 GB VRAM; ~1.5 GiB for inference, ~11 GiB for growing +2 selves alongside the server).
-- [`uv`](https://docs.astral.sh/uv/) and Qt 6 (`qt6-base`, `qt6-declarative`, `qt6-wayland`, `qmake6`, `g++`).
+---
 
-### Install & Build
+## Build & Install
+
+### Dependencies (Arch Linux / Omarchy)
+- `qt6-base`, `qt6-declarative`, `qt6-wayland`
+- `cuda` (`/opt/cuda/bin/nvcc`, `libcudart`, `libcublas`)
+- `poppler` (`libpoppler-cpp` for native PDF parsing)
+
+### Compile Single Binary
 ```bash
-git clone https://github.com/MLTQ/braid.git
-cd braid
-./scripts/setup.sh
+./desktop/bin/build
 ```
+This compiles `desktop/build/braid` (~1.7 MB, targeting `sm_75` and `sm_89`; edit `desktop/braid.pro` to add other CUDA SM architectures).
 
-Run the desktop app directly:
-```bash
-./desktop/build/braid
-```
-
-Or install as a native Arch / Omarchy package (adds `braid` to `/usr/bin/braid` and the app launcher):
+### Install as Arch Package (`/usr/bin/braid` + App Launcher Entry)
 ```bash
 ./desktop/bin/install
 ```
 
-### CLI Usage
+### Run
+- **Desktop Studio**: `braid` (or launch **Braid** from your app launcher). Click **LAUNCH** in the top bar to load `kotodama-strands-500m@main` directly into CUDA memory (~1s).
+- **Headless OpenAI + Strands API Server**:
+  ```bash
+  braid --serve --host 127.0.0.1 --port 8011 --revision main
+  ```
+  Endpoints: `/health`, `/v1/state`, `/v1/models`, `/v1/chat/completions`, `/v1/weave`, `/v1/selves`, `/v1/lesion`, `/v1/lens/trace`, `/v1/affect`, `/v1/affect/build`, `/v1/egv/build`, `/v1/strands`, `/v1/levers`, `/v1/model/switch`.
 
-Start the inference + grow API server standalone:
-```bash
-CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 \
-  .venv/bin/python server/braid_serve.py --host 127.0.0.1 --port 8011 --revision main
-```
-
-Grow new selves from PDF textbooks or text folders via CLI:
-```bash
-CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0 \
-  .venv/bin/python server/braid_grow.py \
-  --base main --out finance-physics \
-  --self "Finance=~/Documents/finance_pdfs" \
-  --self "Physics=~/Documents/physics_pdfs" \
-  --mode domain --memory-policy shared \
-  --stage1-steps 300 --stage2-steps 150 --seq-len 512
-```
+---
 
 ## Keyboard Shortcuts
+- `1`–`8`: Switch tabs (`WEAVE`, `SELVES`, `LINKS`, `LEVERS`, `LOGS`, `GROW`, `LENS`, `AFFECT`)
+- `L`: Launch / reload model
+- `D`: Toggle right-hand control deck
+- `?`: Show shortcut help
+- `Ctrl+Q`: Quit
 
-| Key | Action |
-|---|---|
-| `1` – `6` | Switch workbench tabs (`Weave`, `Selves`, `Links`, `Levers`, `Logs`, `Grow`) |
-| `L` | Toggle `LINKS LIVE` / `LINKS CUT` |
-| `D` | Toggle Private Deltas `ON` / `OFF` |
-| `R` | Restart `braid-serve` |
-| `?` | Show shortcuts overlay |
-| `Ctrl+Q` | Quit |
+---
 
-## Credits & License
-
-- Built on the **Kotodama Strands** architecture and weights by Luxia & Anima Labs ([`anima-research/kotodama`](https://github.com/anima-research/kotodama)).
-- Live Omarchy theme/rounding watcher pattern follows [Omacut](https://github.com/omacom-io/omacut) (MIT).
-- Licensed under the [MIT License](LICENSE).
+## License
+MIT License — see [LICENSE](LICENSE).

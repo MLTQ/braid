@@ -1,11 +1,21 @@
 #pragma once
 
-#include <QNetworkAccessManager>
+#include "engine/braid_engine.h"
+#include "engine/http_api.h"
+
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <thread>
 
 class BraidBackend : public QObject {
     Q_OBJECT
@@ -92,6 +102,20 @@ class BraidBackend : public QObject {
     Q_PROPERTY(QString growLastOutput READ growLastOutput NOTIFY growChanged)
     Q_PROPERTY(QVariantList growHistory READ growHistory NOTIFY growChanged)
 
+    // [7] LENS (Multi-Strand Optical Lenses)
+    Q_PROPERTY(bool lensRunning READ lensRunning NOTIFY lensChanged)
+    Q_PROPERTY(QVariantMap lensTrace READ lensTrace NOTIFY lensChanged)
+    Q_PROPERTY(double lensElapsedMs READ lensElapsedMs NOTIFY lensChanged)
+
+    // [8] AFFECT (Per-Strand Affect Lab)
+    Q_PROPERTY(bool affectLoaded READ affectLoaded NOTIFY affectChanged)
+    Q_PROPERTY(bool affectBuilding READ affectBuilding NOTIFY affectChanged)
+    Q_PROPERTY(QVariantList affectAxes READ affectAxes NOTIFY affectChanged)
+    Q_PROPERTY(QVariantMap affectMatrix READ affectMatrix NOTIFY affectChanged)
+    Q_PROPERTY(QString affectSpan READ affectSpan NOTIFY affectChanged)
+    Q_PROPERTY(QString affectMetaText READ affectMetaText NOTIFY affectChanged)
+    Q_PROPERTY(int activeAffectCount READ activeAffectCount NOTIFY affectChanged)
+
 public:
     explicit BraidBackend(QObject *parent = nullptr);
     ~BraidBackend() override;
@@ -171,6 +195,18 @@ public:
     QString growLastOutput() const { return m_growLastOutput; }
     QVariantList growHistory() const { return m_growHistory; }
 
+    bool lensRunning() const { return m_lensRunning; }
+    QVariantMap lensTrace() const { return m_lensTrace; }
+    double lensElapsedMs() const { return m_lensElapsedMs; }
+
+    bool affectLoaded() const { return m_affectLoaded; }
+    bool affectBuilding() const { return m_affectBuilding; }
+    QVariantList affectAxes() const { return m_affectAxes; }
+    QVariantMap affectMatrix() const { return m_affectMatrix; }
+    QString affectSpan() const { return m_affectSpan; }
+    QString affectMetaText() const { return m_affectMetaText; }
+    int activeAffectCount() const;
+
     // Setters
     void setRevision(const QString &rev);
     void setHost(const QString &h);
@@ -190,7 +226,7 @@ public:
     void setLeverRule(const QString &r);
     void setLeverSpan(const QString &s);
 
-    // Actions
+    // Actions (all run in-process on native C++/CUDA engine!)
     Q_INVOKABLE void launchServer();
     Q_INVOKABLE void stopServer();
     Q_INVOKABLE void restartServer();
@@ -228,6 +264,16 @@ public:
     Q_INVOKABLE QString selfLabel(int idx) const;
     Q_INVOKABLE void pickPathForSelf(int selfIdx, bool directory);
 
+    // [7] LENS & [8] AFFECT actions
+    Q_INVOKABLE void runLensTrace(const QString &prompt, int generateTokens = 0);
+    Q_INVOKABLE void buildAffectBank();
+    Q_INVOKABLE void setAffectDose(const QString &target, const QString &axis, double dose);
+    Q_INVOKABLE void setAffectSpan(const QString &span);
+    Q_INVOKABLE void applyAffectPreset(const QString &preset);
+    Q_INVOKABLE void resetAffect(const QString &target = "");
+    Q_INVOKABLE double affectDoseFor(const QString &target, const QString &axis) const;
+    Q_INVOKABLE int strandAffectCount(const QString &target) const;
+
 signals:
     void stateChanged();
     void gpuChanged();
@@ -238,37 +284,54 @@ signals:
     void telemetryChanged();
     void leversChanged();
     void growChanged();
+    void lensChanged();
+    void affectChanged();
     void pathPicked(int selfIdx, const QString &paths);
 
+private slots:
+    void onPortalResponse(uint response, const QVariantMap &results);
+
 private:
-    QString apiBase() const;
     void appendLog(const QString &line);
-    void pollHealth();
-    void fetchFullState();
-    void applyStateJson(const QVariantMap &obj);
+    void enqueueGpuJob(std::function<void()> fn);
+    void refreshStateFromEngine();
+    void scanLocalModels();
     void pushStrandsState();
     void pushLeversState();
+    void pushAffectState();
     void pollGpus();
-    void pollGrowStatus();
     void ensureArraysForK(int k);
+
+    // Native C++/CUDA engine & optional embedded HTTP API
+    std::unique_ptr<braid::BraidEngine> m_engine;
+    std::unique_ptr<braid::EmbeddedHttpApi> m_httpApi;
+    bool m_engineInited = false;
+    std::atomic<bool> m_growCancel{false};
+
+    // Dedicated GPU worker thread (never blocks Qt UI)
+    std::thread m_worker;
+    std::mutex m_qMutex;
+    std::condition_variable m_qCv;
+    std::deque<std::function<void()>> m_jobQueue;
+    bool m_workerQuit = false;
 
     QString m_projectRoot;
     QString m_revision = "main";
     QString m_host = "127.0.0.1";
     int m_port = 8011;
-    int m_gpuIndex = 1; // RTX 4090 by default
+    int m_gpuIndex = -1; // -1 = auto-select GPU with most free VRAM
 
     bool m_running = false;
     bool m_healthy = false;
     bool m_loadingModel = false;
-    QString m_statusText = "OFFLINE";
+    QString m_statusText = "READY (NATIVE CUDA)";
     QString m_errorText;
     double m_vramMb = 0.0;
     int m_strandK = 5;
     int m_strandKGrown = 1;
-    QStringList m_selfNames = {"S0", "S1", "S2", "S3", "S4 (Tweets)"};
+    QStringList m_selfNames = {"Atlas", "Lyra", "Corvus", "Wren", "Nova"};
     QVariantList m_localModels;
-    QString m_archSummary = "d1024 · 40L · L11,15,19,23,26,29 · M30 · E-AttnRes(2)";
+    QString m_archSummary = "d1024 · 40L · links[11,15,19,23,26,29] · M30 · Native CUDA";
     QVariantList m_gpuInfo;
     QString m_logs;
 
@@ -276,7 +339,7 @@ private:
     double m_temperature = 0.75;
     double m_minP = 0.0;
     double m_repPenalty = 1.2;
-    int m_maxTokens = 48;
+    int m_maxTokens = 80;
     int m_seed = 42;
 
     bool m_mixAuto = true;
@@ -307,7 +370,7 @@ private:
     bool m_egvLoaded = false;
     bool m_egvBuilding = false;
     int m_egvSite = 18;
-    QString m_egvMetaText = "No EGV bank built yet for this revision";
+    QString m_egvMetaText = "Click BUILD EGV BANK to extract orthogonal steering axes at L18 (~1s CUDA)";
     double m_doseV7 = 0.0;
     double m_doseVrep = 0.0;
     double m_doseVmargin = 0.0;
@@ -318,26 +381,30 @@ private:
     bool m_growRunning = false;
     QString m_growStage = "idle";
     int m_growStep = 0;
-    int m_growTotal = 0;
+    int m_growTotal = 1;
     double m_growLoss = 0.0;
-    QString m_growMessage = "Ready to grow new selves from textbooks, notes, or novel characters.";
+    QString m_growMessage = "Ready — native C++/CUDA two-stage grow_strands trainer";
     QString m_growError;
     QString m_growLastOutput;
     QVariantList m_growHistory;
-    int m_pickTargetIdx = -1;
-    QString m_pickRequestPath;
 
-    QProcess m_serverProc;
+    bool m_lensRunning = false;
+    QVariantMap m_lensTrace;
+    double m_lensElapsedMs = 0.0;
+
+    bool m_affectLoaded = false;
+    bool m_affectBuilding = false;
+    QVariantList m_affectAxes;
+    QVariantMap m_affectMatrix;
+    QString m_affectSpan = "uniform";
+    QString m_affectMetaText = "8 contrastive affect axes (click BUILD or move any slider to auto-build in ~1s CUDA)";
+
     QProcess m_gpuProc;
-    QNetworkAccessManager m_net;
-    QTimer m_healthTimer;
     QTimer m_gpuTimer;
-    QTimer m_growTimer;
     QTimer m_strandsDebounce;
     QTimer m_leversDebounce;
-    bool m_healthInFlight = false;
-    bool m_growPollInFlight = false;
+    QTimer m_affectDebounce;
 
-private slots:
-    void onPortalResponse(uint response, const QVariantMap &results);
+    int m_pickTargetIdx = -1;
+    QString m_pickRequestPath;
 };

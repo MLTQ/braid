@@ -7,5 +7,7 @@
         <file>LeversTab.qml</file>
         <file>LogsTab.qml</file>
         <file>GrowTab.qml</file>
+        <file>LensTab.qml</file>
+        <file>AffectTab.qml</file>
     </qresource>
 </RCC>

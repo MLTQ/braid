@@ -252,7 +252,7 @@ Item {
                     anchors.fill: parent; anchors.margins: 11
                     spacing: 8
 
-                    Text { text: "GEOMETRIC HEALTH TELEMETRY (kotodama/monitoring/geometric.py)"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: textPrimary }
+                    Text { text: "GEOMETRIC HEALTH TELEMETRY (RANKME · ANISOTROPY · THROUGHPUT)"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: textPrimary }
 
                     GridLayout {
                         Layout.fillWidth: true

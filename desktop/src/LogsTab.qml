@@ -46,7 +46,7 @@ Item {
         // Log header
         RowLayout {
             Layout.fillWidth: true
-            Text { text: "BRAID-SERVE LOG STREAM  ·  OPENAI + STRANDS + EGV API ON :" + backend.port; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: textMuted }
+            Text { text: "NATIVE C++/CUDA ENGINE LOGS  ·  EMBEDDED OPENAI + STRANDS API ON :" + backend.port; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: textMuted }
             Item { Layout.fillWidth: true }
             Rectangle {
                 width: 58; height: 22; radius: 3
@@ -70,7 +70,7 @@ Item {
                 TextArea {
                     readOnly: true
                     selectByMouse: true
-                    text: backend.logs.length > 0 ? backend.logs : "(Server idle — click LAUNCH in the top bar, or run braid-serve externally on port " + backend.port + ")"
+                    text: backend.logs.length > 0 ? backend.logs : "(Engine idle — click LAUNCH in the top bar to load on CUDA, or run `braid --serve` headless)"
                     font.family: "monospace"; font.pixelSize: 10
                     color: "#cbd5e1"
                     background: null

@@ -38,6 +38,8 @@ ApplicationWindow {
     Shortcut { sequence: "4"; context: Qt.ApplicationShortcut; onActivated: win.activeTab = 3 }
     Shortcut { sequence: "5"; context: Qt.ApplicationShortcut; onActivated: win.activeTab = 4 }
     Shortcut { sequence: "6"; context: Qt.ApplicationShortcut; onActivated: win.activeTab = 5 }
+    Shortcut { sequence: "7"; context: Qt.ApplicationShortcut; onActivated: win.activeTab = 6 }
+    Shortcut { sequence: "8"; context: Qt.ApplicationShortcut; onActivated: win.activeTab = 7 }
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; onActivated: backend.toggleCut() }
     Shortcut { sequence: "D"; context: Qt.ApplicationShortcut; onActivated: backend.toggleDeltas() }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: backend.restartServer() }
@@ -659,11 +661,13 @@ ApplicationWindow {
                                 { id: 2, label: "[3] LINKS" },
                                 { id: 3, label: "[4] LEVERS" + (backend.activeLeverCount > 0 ? ("(" + backend.activeLeverCount + ")") : "") },
                                 { id: 4, label: "[5] LOGS" },
-                                { id: 5, label: "[6] GROW" + (backend.growRunning ? "●" : "") }
+                                { id: 5, label: "[6] GROW" + (backend.growRunning ? "●" : "") },
+                                { id: 6, label: "[7] LENS" },
+                                { id: 7, label: "[8] AFFECT" + (backend.activeAffectCount > 0 ? ("(" + backend.activeAffectCount + ")") : "") }
                             ]
                             delegate: Rectangle {
-                                Layout.preferredHeight: 26
-                                Layout.preferredWidth: tLbl.implicitWidth + 16
+                                Layout.preferredHeight: 24
+                                Layout.preferredWidth: tLbl.implicitWidth + 12
                                 radius: Math.min(4, theme.radius)
                                 color: win.activeTab === modelData.id ? Qt.rgba(Qt.color(theme.accent).r, Qt.color(theme.accent).g, Qt.color(theme.accent).b, 0.18) : "transparent"
                                 border.width: win.activeTab === modelData.id ? 1 : 0
@@ -688,7 +692,7 @@ ApplicationWindow {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            visible: tabBarRow.width > 640
+                            visible: tabBarRow.width > 820
                             font.family: "monospace"
                             font.pixelSize: 10
                             color: textMuted
@@ -709,6 +713,8 @@ ApplicationWindow {
                     LeversTab { accent: theme.accent; selfColors: win.selfColors }
                     LogsTab { accent: theme.accent }
                     GrowTab { accent: theme.accent; selfColors: win.selfColors }
+                    LensTab { accent: theme.accent; selfColors: win.selfColors }
+                    AffectTab { accent: theme.accent; selfColors: win.selfColors }
                 }
             }
         }
@@ -734,7 +740,7 @@ ApplicationWindow {
                 Text { text: "BRAID KEYBOARD SHORTCUTS"; font.family: "monospace"; font.pixelSize: 12; font.bold: true; color: textPrimary }
                 Repeater {
                     model: [
-                        ["1 – 5", "Switch workbench tabs (Weave, Selves, Links, Levers, Logs)"],
+                        ["1 – 8", "Switch tabs (Weave, Selves, Links, Levers, Logs, Grow, Lens, Affect)"],
                         ["L", "Toggle LINKS LIVE / LINKS CUT"],
                         ["D", "Toggle Private Deltas ON / OFF"],
                         ["R", "Restart braid-serve"],
