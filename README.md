@@ -6,6 +6,14 @@ Zero Python. Zero PyTorch. Zero virtualenvs. Everything — SafeTensors mmap loa
 
 ---
 
+## Multi-Filament Euler Toroidal Transformer
+
+Braid extends Kotodama Strands with **weight-tied vertical ODE looping** ($\Delta t = \frac{1}{N-1}$) atop the horizontal braided strands, supporting both **Multi-Filament Braided Tori** (`strand`: $K$ individuated vertical loops over `L18..L29` coupled laterally by 4 `StrandLink`s on every lap before a single `L30` merge) and **Pinched Consensus Torus** (`torus`: `L30 → L10` consensus re-entry).
+
+![Braid Multi-Filament Euler Toroidal Transformer — Grab, Drop, Glue Data-Flow Diagram](docs/toroidal_braid_gdg.svg)
+
+---
+
 ## Architecture Highlights
 
 - **Exact Kotodama Strands Math in Native CUDA (`kernels.cu`, `braid_engine.cpp`)**:

@@ -113,6 +113,15 @@ BraidBackend::BraidBackend(QObject *parent)
     pollGpus();
     scanLocalModels();
 
+    // Auto-select our Euler multi-filament torus checkpoint on startup when present
+    if (QFileInfo::exists(m_projectRoot + "/checkpoints/euler-strand-8p/model.safetensors")) {
+        m_revision = "local:euler-strand-8p";
+        m_loopPasses = 8;
+        m_loopMode = "strand";
+        m_torusPresent = true;
+        m_torusEulerScale = true;
+    }
+
     m_strandsDebounce.setSingleShot(true);
     m_strandsDebounce.setInterval(40);
     connect(&m_strandsDebounce, &QTimer::timeout, this, &BraidBackend::pushStrandsState);
@@ -229,12 +238,21 @@ void BraidBackend::scanLocalModels() {
             QVariantMap item;
             item["name"] = name;
             int k = 0;
+            QString tMode;
+            int tPasses = 1;
+            bool tEuler = false;
             QFile cf(cfgPath);
             if (cf.open(QIODevice::ReadOnly)) {
                 QJsonObject cj = QJsonDocument::fromJson(cf.readAll()).object();
                 k = cj.value("strand_k").toInt();
+                tMode = cj.value("torus_mode").toString();
+                tPasses = cj.value("torus_passes").toInt(1);
+                tEuler = cj.value("torus_euler_scale").toBool(false);
             }
             item["strand_k"] = k;
+            item["torus_mode"] = tMode;
+            item["torus_passes"] = tPasses;
+            item["torus_euler"] = tEuler;
             QString pol = "shared";
             QFile mf(ckptDir.filePath(name + "/braid_meta.json"));
             if (mf.open(QIODevice::ReadOnly)) {
@@ -410,11 +428,13 @@ void BraidBackend::refreshStateFromEngine() {
 
     m_egvLoaded = st.value("egv_ready").toBool();
     m_affectLoaded = st.value("affect_ready").toBool();
+    m_torusPresent = st.value("torus_present").toBool(false);
+    m_torusEulerScale = st.value("torus_euler_scale").toBool(false);
     const QString tMode = st.value("torus_mode").toString("none");
     const int tPass = st.value("torus_passes").toInt(1);
     if (tMode == "strand" || tMode == "torus") {
         m_loopMode = tMode;
-        m_loopPasses = std::clamp(tPass, 1, 4);
+        m_loopPasses = std::clamp(tPass, 1, 12);
     } else {
         m_loopPasses = 1;
     }
@@ -617,7 +637,7 @@ void BraidBackend::resetStrands() {
 }
 
 void BraidBackend::setLoopPasses(int passes) {
-    passes = std::clamp(passes, 1, 4);
+    passes = std::clamp(passes, 1, 12);
     if (m_loopPasses == passes) return;
     m_loopPasses = passes;
     emit strandsChanged();
@@ -893,6 +913,87 @@ void BraidBackend::startGrow(const QVariantMap &config) {
                 m_growStage = "error";
                 m_growError = res.value("error").toString();
                 m_growMessage = "Grow stopped: " + m_growError;
+            }
+            emit growChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void BraidBackend::startTorusTrain(const QVariantMap &config) {
+    if (!m_healthy || m_growRunning) return;
+    m_growCancel.store(false);
+    m_growRunning = true;
+    m_growStage = "torus";
+    m_growStep = 0;
+    m_growTotal = std::max(1, config.value("steps", 100).toInt());
+    m_growLoss = 0.0;
+    m_growHistory.clear();
+    m_growError.clear();
+    m_growLastOutput.clear();
+    m_growMessage = "Starting native CUDA Euler Toroidal training…";
+    emit growChanged();
+
+    braid::TorusTrainConfig tcfg;
+    tcfg.baseModel = config.value("base", m_revision).toString().toStdString();
+    tcfg.outputName = config.value("output_name", "euler-strand-custom").toString().trimmed().toStdString();
+    tcfg.mode = config.value("mode", "strand").toString().toStdString();
+    tcfg.maxPasses = std::clamp(config.value("passes", 8).toInt(), 2, 12);
+    tcfg.steps = std::max(10, config.value("steps", 100).toInt());
+    tcfg.seqLen = std::clamp(config.value("seq_len", 128).toInt(), 64, 512);
+    tcfg.lr = float(config.value("lr", 8e-4).toDouble());
+    tcfg.gateLr = float(config.value("gate_lr", 5e-3).toDouble());
+    tcfg.tiedWeights = true;
+    tcfg.fixedPasses = true;
+    tcfg.inlineCorpus = config.value("corpus_text").toString().toStdString();
+    const QString rawPaths = config.value("corpus_paths").toString();
+    for (const QString &p : rawPaths.split(',', Qt::SkipEmptyParts)) {
+        QString t = p.trimmed();
+        if (!t.isEmpty()) tcfg.corpusPaths.push_back(t.toStdString());
+    }
+    if (tcfg.corpusPaths.empty() && tcfg.inlineCorpus.empty()) {
+        // Default to Braid README + kotodama README if user leaves corpus blank
+        if (QFileInfo::exists(m_projectRoot + "/README.md"))
+            tcfg.corpusPaths.push_back((m_projectRoot + "/README.md").toStdString());
+        if (QFileInfo::exists(m_projectRoot + "/kotodama/README.md"))
+            tcfg.corpusPaths.push_back((m_projectRoot + "/kotodama/README.md").toStdString());
+    }
+
+    enqueueGpuJob([this, tcfg]() {
+        auto res = m_engine->trainToroidalModel(
+            tcfg, m_growCancel,
+            [this](const QJsonObject &prog) {
+                QMetaObject::invokeMethod(this, [this, prog]() {
+                    m_growStage = prog.value("stage").toString(m_growStage);
+                    m_growStep = prog.value("step").toInt();
+                    m_growTotal = std::max(1, prog.value("total").toInt(1));
+                    if (prog.contains("loss") && prog.value("loss").toDouble() > 0.0) {
+                        m_growLoss = prog.value("loss").toDouble();
+                        QVariantMap pt;
+                        pt["stage"] = m_growStage;
+                        pt["step"] = m_growStep;
+                        pt["loss"] = m_growLoss;
+                        m_growHistory.append(pt);
+                    }
+                    m_growMessage = prog.value("message").toString();
+                    emit growChanged();
+                }, Qt::QueuedConnection);
+            });
+
+        QMetaObject::invokeMethod(this, [this, res]() {
+            m_growRunning = false;
+            if (res.value("ok").toBool()) {
+                m_growStage = "done";
+                m_growLastOutput = res.value("output_name").toString();
+                m_growMessage = QString("Done! Euler %1 (%2×) saved · Val PPL %3 → %4")
+                                    .arg(res.value("mode").toString().toUpper())
+                                    .arg(res.value("passes").toInt())
+                                    .arg(res.value("val_ppl_1pass").toDouble(), 0, 'f', 2)
+                                    .arg(res.value("val_ppl_matched").toDouble(), 0, 'f', 2);
+                scanLocalModels();
+            } else {
+                m_growStage = "error";
+                m_growError = res.value("error").toString();
+                m_growMessage = "Torus training stopped: " + m_growError;
             }
             emit growChanged();
         }, Qt::QueuedConnection);

@@ -1,0 +1,437 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="920" viewBox="0 0 1420 920">
+  <defs>
+    <!-- Crisp arrowheads matching TikZ/Grab-Drop-Glue -->
+    <marker id="arr-blk" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 9 5 L 1 8.2 L 2.8 5 Z" fill="#18181b"/>
+    </marker>
+    <marker id="arr-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 9 5 L 1 8.2 L 2.8 5 Z" fill="#0e86b8"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 9 5 L 1 8.2 L 2.8 5 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-purp" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 9 5 L 1 8.2 L 2.8 5 Z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 9 5 L 1 8.2 L 2.8 5 Z" fill="#b91c1c"/>
+    </marker>
+    <marker id="arr-amb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 9 5 L 1 8.2 L 2.8 5 Z" fill="#b45309"/>
+    </marker>
+    <style>
+      .title { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 20px; font-weight: 700; fill: #111827; }
+      .subtitle { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 12.5px; font-style: italic; fill: #4b5563; }
+      .tape-lbl { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 12px; font-style: italic; fill: #374151; }
+      .mod-hdr { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 12px; font-weight: 700; }
+      .mod-sub { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 10.5px; font-style: italic; fill: #4b5563; }
+      .box-lbl { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 13px; font-weight: 700; fill: #111827; }
+      .box-sub { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 10.5px; fill: #374151; }
+      .w-lbl { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 13.5px; font-weight: 700; fill: #111827; }
+      .wire-top { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 10.5px; font-style: italic; fill: #1f2937; }
+      .wire-bot { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 10px; fill: #374151; }
+      .lift-lbl { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 10.5px; font-style: italic; font-weight: 700; fill: #0e86b8; }
+      .tag { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 10.5px; font-style: italic; font-weight: 700; }
+      .cap { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 11.5px; fill: #1f2937; }
+      .cap-b { font-family: 'DejaVu Serif', 'Liberation Serif', Georgia, serif; font-size: 11.5px; font-weight: 700; fill: #111827; }
+      .metric { font-family: 'DejaVu Sans Mono', 'Liberation Mono', monospace; font-size: 8.9px; fill: #374151; }
+      .halo { paint-order: stroke; stroke: #f8f2fe; stroke-width: 4.5px; stroke-linejoin: round; }
+      .halo-w { paint-order: stroke; stroke: #ffffff; stroke-width: 4.5px; stroke-linejoin: round; }
+      .wire { fill: none; stroke: #18181b; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-thin { fill: none; stroke: #18181b; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-cyan { fill: none; stroke: #0e86b8; stroke-width: 1.5; stroke-linecap: round; }
+      .wire-cyan-dash { fill: none; stroke: #0e86b8; stroke-width: 1.25; stroke-dasharray: 4,3; }
+      .xfer-teal { fill: none; stroke: #0f766e; stroke-width: 1.35; stroke-dasharray: 2.5,2.5; }
+      .xfer-purp { fill: none; stroke: #7c3aed; stroke-width: 1.4; stroke-dasharray: 2.5,2.5; }
+      .xfer-red { fill: none; stroke: #b91c1c; stroke-width: 1.4; stroke-dasharray: 2.5,2.5; }
+      .xfer-amb { fill: none; stroke: #b45309; stroke-width: 1.35; stroke-dasharray: 2.5,2.5; }
+      .divider { stroke: #6b7280; stroke-width: 0.9; stroke-dasharray: 6,4; }
+    </style>
+  </defs>
+
+  <!-- Crisp paper canvas -->
+  <rect x="0" y="0" width="1420" height="920" fill="#ffffff"/>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <!-- TITLE HEADER                                                            -->
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <text x="710" y="34" text-anchor="middle" class="title">Braid Multi-Filament Euler Toroidal Transformer — Heterogeneous Taped Category Diagram</text>
+  <text x="710" y="54" text-anchor="middle" class="subtitle">Data-flow formalization in the Grab, Drop, Glue style (Abbott &amp; Zardini, arXiv:2612.04311v1): K-lifted braided vertical ODE loops atop a shared trunk</text>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANEL A: MODULAR TAPED DATA-FLOW DIAGRAM (y = 74 .. 592)                -->
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+
+  <!-- Colored dashed modular envelopes spanning all 3 horizontal tapes -->
+  <!-- 1. Root Trunk (L0..9) — soft green -->
+  <rect x="132" y="76" width="186" height="492" rx="4" fill="#f1fbf1" stroke="#3f9b42" stroke-width="1.35" stroke-dasharray="6,4"/>
+  <text x="225" y="95" text-anchor="middle" class="mod-hdr" fill="#256d27">Root Trunk (L0..9)</text>
+  <text x="225" y="109" text-anchor="middle" class="mod-sub">Single shared stream</text>
+
+  <!-- 2. Strand Split (L10..17) — soft amber -->
+  <rect x="334" y="76" width="236" height="492" rx="4" fill="#fef9f0" stroke="#d97706" stroke-width="1.35" stroke-dasharray="6,4"/>
+  <text x="452" y="95" text-anchor="middle" class="mod-hdr" fill="#b45309">Strand Split (L10..17)</text>
+  <text x="452" y="109" text-anchor="middle" class="mod-sub">K-lift + Links @ L11, L15</text>
+
+  <!-- 3. Multi-Filament Euler Torus (L18..29 x N) — soft violet -->
+  <rect x="586" y="76" width="538" height="492" rx="4" fill="#f8f2fe" stroke="#8b3fd1" stroke-width="1.45" stroke-dasharray="6,4"/>
+  <text x="855" y="95" text-anchor="middle" class="mod-hdr" fill="#6d28d9">Multi-Filament Euler Torus (L18..29 × N, Weight-Tied ODE)</text>
+  <text x="855" y="109" text-anchor="middle" class="mod-sub">K individuated vertical loops coupled laterally by 4 StrandLinks (L19, L23, L26, L29) per lap</text>
+
+  <!-- 4. Single Fusion & Head (L30..39) — soft blue -->
+  <rect x="1138" y="76" width="234" height="492" rx="4" fill="#eff8fd" stroke="#0284c7" stroke-width="1.35" stroke-dasharray="6,4"/>
+  <text x="1255" y="95" text-anchor="middle" class="mod-hdr" fill="#0369a1">Single Fusion (L30..39)</text>
+  <text x="1255" y="109" text-anchor="middle" class="mod-sub">StrandMerge once → Head</text>
+
+  <!-- Double-dashed horizontal tape dividers (exact HTC taping notation ⊠) -->
+  <!-- Divider 1: Parameters | Tape/Boundary Store -->
+  <line x1="28" y1="216" x2="1392" y2="216" class="divider"/>
+  <line x1="28" y1="220" x2="1392" y2="220" class="divider"/>
+  <!-- Divider 2: Tape/Boundary Store | Activation Core Flow -->
+  <line x1="28" y1="312" x2="1392" y2="312" class="divider"/>
+  <line x1="28" y1="316" x2="1392" y2="316" class="divider"/>
+  <!-- Divider 3: Activation Core Flow | Euler Residual / Pass Tape -->
+  <line x1="28" y1="472" x2="1392" y2="472" class="divider"/>
+  <line x1="28" y1="476" x2="1392" y2="476" class="divider"/>
+
+  <!-- Left tape chain labels -->
+  <text x="32" y="132" class="tape-lbl">Parameters —</text>
+  <text x="32" y="147" class="tape-lbl">Frozen &amp; Tied θ</text>
+
+  <text x="32" y="244" class="tape-lbl">KV &amp; Anchor</text>
+  <text x="32" y="259" class="tape-lbl">Tape (LIFO/Slot)</text>
+
+  <text x="32" y="344" class="tape-lbl">Activation</text>
+  <text x="32" y="359" class="tape-lbl">Core Flow</text>
+  <text x="32" y="375" class="lift-lbl">(Cyan = K axis)</text>
+
+  <text x="32" y="502" class="tape-lbl">Euler ODE</text>
+  <text x="32" y="517" class="tape-lbl">Accumulation</text>
+  <text x="32" y="532" class="tape-lbl">Δt = 1/(N−1)</text>
+
+  <!-- ── TAPE 1: PARAMETERS (Notched Weight Boxes, exact GDG style) ───────── -->
+  <!-- W_0..9 (Root) -->
+  <polygon points="184,132 252,132 252,168 242,178 184,178" fill="#eceff3" stroke="#4b5563" stroke-width="1.3"/>
+  <text x="218" y="160" text-anchor="middle" class="w-lbl">W<tspan baseline-shift="sub" font-size="9.5">0..9</tspan></text>
+  <!-- Drop W_0..9 cleanly straight down into Embed + L0..9 -->
+  <path d="M 218,178 L 218,354" class="xfer-teal" marker-end="url(#arr-teal)"/>
+  <text x="224" y="205" class="tag" fill="#0f766e">W<tspan baseline-shift="sub" font-size="8">root</tspan></text>
+
+  <!-- e_strand + Delta_10..17 (Split) -->
+  <polygon points="354,132 422,132 422,168 412,178 354,178" fill="#eceff3" stroke="#4b5563" stroke-width="1.3"/>
+  <text x="388" y="160" text-anchor="middle" class="w-lbl">E<tspan baseline-shift="sub" font-size="9.5">str</tspan></text>
+  <!-- Cyan K-axis over E_str -->
+  <line x1="348" y1="126" x2="428" y2="126" class="wire-cyan"/>
+  <text x="388" y="122" text-anchor="middle" class="lift-lbl">K</text>
+  <path d="M 388,178 L 388,364" class="xfer-amb" marker-end="url(#arr-amb)"/>
+  <text x="394" y="205" class="tag" fill="#b45309">e<tspan baseline-shift="sub" font-size="8">k</tspan></text>
+
+  <polygon points="462,132 544,132 544,168 534,178 462,178" fill="#eceff3" stroke="#4b5563" stroke-width="1.3"/>
+  <text x="503" y="156" text-anchor="middle" class="w-lbl">W<tspan baseline-shift="sub" font-size="9.5">10..17</tspan></text>
+  <text x="503" y="170" text-anchor="middle" class="box-sub">+ Δ<tspan baseline-shift="sub" font-size="8.5">k</tspan>, Lnk</text>
+  <path d="M 503,178 L 503,354" class="xfer-amb" marker-end="url(#arr-amb)"/>
+
+  <!-- Tied Loop Parameters inside Violet Envelope: W_18..29 (frozen) + θ_torus (tied across p=1..N-1) -->
+  <polygon points="642,132 738,132 738,172 728,182 642,182" fill="#eceff3" stroke="#4b5563" stroke-width="1.3"/>
+  <text x="690" y="154" text-anchor="middle" class="w-lbl">W<tspan baseline-shift="sub" font-size="9.5">18..29</tspan></text>
+  <text x="690" y="170" text-anchor="middle" class="box-sub">frozen + Δ<tspan baseline-shift="sub" font-size="8.5">k</tspan></text>
+  <!-- Repeat N-fold bar (Figure 14 style) -->
+  <rect x="752" y="136" width="52" height="22" rx="3" fill="#e0f2fe" stroke="#0e86b8" stroke-width="1.1"/>
+  <text x="778" y="151" text-anchor="middle" class="lift-lbl">Repeat N</text>
+  <path d="M 738,147 L 752,147" class="wire-thin" marker-end="url(#arr-blk)"/>
+  <path d="M 778,158 L 778,348" class="xfer-purp" marker-end="url(#arr-purp)"/>
+  <text x="784" y="205" class="tag" fill="#7c3aed">W<tspan baseline-shift="sub" font-size="8">band</tspan></text>
+
+  <!-- Tied Torus LoRA + Bridge + Gate -->
+  <polygon points="846,132 958,132 958,172 948,182 846,182" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.35"/>
+  <text x="902" y="154" text-anchor="middle" class="w-lbl" fill="#5b21b6">θ<tspan baseline-shift="sub" font-size="9.5">loop</tspan> (tied)</text>
+  <text x="902" y="170" text-anchor="middle" class="box-sub">o<tspan baseline-shift="sub" font-size="8">A,B</tspan> d<tspan baseline-shift="sub" font-size="8">A,B</tspan> e<tspan baseline-shift="sub" font-size="8">p</tspan></text>
+  <path d="M 902,182 L 902,348" class="xfer-purp" marker-end="url(#arr-purp)"/>
+  <text x="908" y="205" class="tag" fill="#7c3aed">θ<tspan baseline-shift="sub" font-size="8">1</tspan></text>
+
+  <polygon points="990,132 1094,132 1094,172 1084,182 990,182" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.35"/>
+  <text x="1042" y="154" text-anchor="middle" class="w-lbl" fill="#5b21b6">γ<tspan baseline-shift="sub" font-size="9.5">k</tspan>, O<tspan baseline-shift="sub" font-size="9.5">A,B</tspan></text>
+  <text x="1042" y="170" text-anchor="middle" class="box-sub">gate + bridge</text>
+  <path d="M 1042,182 L 1042,494" class="xfer-purp" marker-end="url(#arr-purp)"/>
+  <text x="1048" y="205" class="tag" fill="#7c3aed">φ</text>
+
+  <!-- Merge + Top Trunk Weights -->
+  <polygon points="1166,132 1244,132 1244,168 1234,178 1166,178" fill="#eceff3" stroke="#4b5563" stroke-width="1.3"/>
+  <text x="1205" y="158" text-anchor="middle" class="w-lbl">W<tspan baseline-shift="sub" font-size="9.5">merge</tspan></text>
+  <path d="M 1205,178 L 1205,356" class="xfer-teal" marker-end="url(#arr-teal)"/>
+
+  <polygon points="1274,132 1356,132 1356,168 1346,178 1274,178" fill="#eceff3" stroke="#4b5563" stroke-width="1.3"/>
+  <text x="1315" y="158" text-anchor="middle" class="w-lbl">W<tspan baseline-shift="sub" font-size="9.5">30..39</tspan></text>
+  <path d="M 1315,178 L 1315,356" class="xfer-teal" marker-end="url(#arr-teal)"/>
+
+  <!-- ── TAPE 2: KV & ANCHOR TAPE (Drop c_slot, Per-Pass KV_p) ──────────── -->
+  <!-- Boundary Anchor c_slot box -->
+  <rect x="618" y="242" width="110" height="44" rx="5" fill="#ffffff" stroke="#b91c1c" stroke-width="1.4"/>
+  <text x="673" y="261" text-anchor="middle" class="box-lbl" fill="#991b1b">c<tspan baseline-shift="sub" font-size="9.5">slot</tspan> Anchor</text>
+  <text x="673" y="276" text-anchor="middle" class="box-sub">[K, S, D] saved</text>
+
+  <!-- Per-pass KV cache bank -->
+  <rect x="802" y="242" width="194" height="44" rx="5" fill="#ffffff" stroke="#0f766e" stroke-width="1.35"/>
+  <text x="899" y="261" text-anchor="middle" class="box-lbl" fill="#0f766e">Per-Pass KV Tape</text>
+  <text x="899" y="276" text-anchor="middle" class="box-sub">KV<tspan baseline-shift="sub" font-size="8.5">p</tspan> (layers + 4 links), p = 0..N−1</text>
+
+  <!-- Drop arrow from L17 boundary UP into c_slot Anchor (drop α) -->
+  <path d="M 604,388 L 604,264 L 617,264" class="xfer-red" marker-end="url(#arr-red)"/>
+  <circle cx="604" cy="388" r="3.2" fill="#b91c1c"/>
+  <text x="610" y="303" class="tag halo" fill="#b91c1c">drop α</text>
+
+  <!-- Grab arrow from c_slot Anchor DOWN into RMSMatch -->
+  <path d="M 672,286 L 672,350" class="xfer-red" marker-end="url(#arr-red)"/>
+  <text x="678" y="305" class="tag halo" fill="#b91c1c">grab α</text>
+
+  <!-- Bidirectional KV drop/grab between Tape 2 and L18..29 -->
+  <path d="M 852,350 L 852,287" class="xfer-teal" marker-end="url(#arr-teal)"/>
+  <path d="M 946,286 L 946,350" class="xfer-teal" marker-end="url(#arr-teal)"/>
+  <text x="858" y="305" class="tag" fill="#0f766e">KV<tspan baseline-shift="sub" font-size="8">p</tspan></text>
+
+  <!-- ── TAPE 3: ACTIVATION CORE FLOW (y ≈ 388) ─────────────────────────── -->
+  <!-- Input tokens wire -->
+  <path d="M 92,388 L 160,388" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="116" y="380" text-anchor="middle" class="wire-top">[S]</text>
+  <text x="116" y="402" text-anchor="middle" class="wire-bot">tok</text>
+
+  <!-- Box: Embed + L0..9 -->
+  <rect x="162" y="356" width="128" height="64" rx="6" fill="#ffffff" stroke="#18181b" stroke-width="1.6"/>
+  <text x="226" y="382" text-anchor="middle" class="box-lbl">Embed + L0..9</text>
+  <text x="226" y="399" text-anchor="middle" class="box-sub">AttnRes + GQA</text>
+  <text x="226" y="412" text-anchor="middle" class="box-sub">shared trunk</text>
+
+  <!-- Wire Root -> Split -->
+  <path d="M 290,388 L 352,388" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="321" y="380" text-anchor="middle" class="wire-top">[S, D]</text>
+  <text x="321" y="402" text-anchor="middle" class="wire-bot">ℝ</text>
+
+  <!-- Box: Fan-out / Split + strand_embed -->
+  <rect x="354" y="364" width="68" height="48" rx="6" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+  <text x="388" y="385" text-anchor="middle" class="box-lbl">⊕ e<tspan baseline-shift="sub" font-size="9">k</tspan></text>
+  <text x="388" y="401" text-anchor="middle" class="box-sub">lift K</text>
+
+  <!-- Cyan lifted K-axis wire starting right after lift K and spanning all the way to StrandMerge! -->
+  <path d="M 422,374 L 448,374" class="wire-cyan" marker-end="url(#arr-cyan)"/>
+  <path d="M 422,388 L 448,388" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="435" y="368" text-anchor="middle" class="lift-lbl">K</text>
+
+  <!-- Box: L10..17 + Links @ L11, L15 -->
+  <rect x="450" y="356" width="106" height="64" rx="6" fill="#ffffff" stroke="#18181b" stroke-width="1.6"/>
+  <!-- Cyan lifted axis line drawn OVER box (exact GDG Fig 13/14 convention) -->
+  <line x1="446" y1="350" x2="560" y2="350" class="wire-cyan"/>
+  <text x="503" y="346" text-anchor="middle" class="lift-lbl">K parallel strands</text>
+  <text x="503" y="382" text-anchor="middle" class="box-lbl">L10..17</text>
+  <text x="503" y="398" text-anchor="middle" class="box-sub">StrandDelta</text>
+  <text x="503" y="411" text-anchor="middle" class="box-sub">+ Link 11, 15</text>
+
+  <!-- Wire L17 -> Torus Entry -->
+  <path d="M 556,388 L 626,388" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="577" y="376" text-anchor="middle" class="lift-lbl halo-w">K</text>
+  <text x="577" y="403" text-anchor="middle" class="wire-top halo-w">[S, D]</text>
+
+  <!-- ── INSIDE MULTI-FILAMENT EULER TORUS (L18..29 × N) ── -->
+  <!-- Box 1: RMS-Scale-Match Re-entry Bridge -->
+  <rect x="628" y="354" width="104" height="68" rx="6" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6"/>
+  <line x1="624" y1="348" x2="736" y2="348" class="wire-cyan"/>
+  <text x="680" y="377" text-anchor="middle" class="box-lbl" fill="#5b21b6">RMSMatch</text>
+  <text x="680" y="393" text-anchor="middle" class="box-sub">scale → c<tspan baseline-shift="sub" font-size="8">slot</tspan></text>
+  <text x="680" y="408" text-anchor="middle" class="box-sub">+ pass_emb</text>
+
+  <path d="M 732,388 L 760,388" class="wire" marker-end="url(#arr-blk)"/>
+
+  <!-- Box 2: Looped Band L18..29 with K-lifted braided strands drawn visibly inside! -->
+  <rect x="762" y="348" width="222" height="92" rx="7" fill="#ffffff" stroke="#18181b" stroke-width="1.8"/>
+  <!-- Cyan lifted K-axis wire over L18..29 -->
+  <line x1="756" y1="342" x2="990" y2="342" class="wire-cyan"/>
+  <text x="873" y="336" text-anchor="middle" class="lift-lbl halo">K individuated strands (lifted axis)</text>
+  <text x="873" y="366" text-anchor="middle" class="box-lbl">L18 .. L29  (Pass p = 0 .. N−1)</text>
+
+  <!-- Mini braided K=5 strand filaments with cross-strand StrandLinks inside the box -->
+  <g stroke-width="1.45" fill="none">
+    <!-- 5 colored horizontal filaments -->
+    <line x1="778" y1="382" x2="968" y2="382" stroke="#0284c7"/>
+    <line x1="778" y1="391" x2="968" y2="391" stroke="#db2777"/>
+    <line x1="778" y1="400" x2="968" y2="400" stroke="#d97706"/>
+    <line x1="778" y1="409" x2="968" y2="409" stroke="#059669"/>
+    <line x1="778" y1="418" x2="968" y2="418" stroke="#7c3aed"/>
+    <!-- 4 vertical lateral StrandLink coupling bars (L19, L23, L26, L29) -->
+    <g stroke="#18181b" stroke-width="1.2">
+      <line x1="812" y1="379" x2="812" y2="421"/>
+      <line x1="854" y1="379" x2="854" y2="421"/>
+      <line x1="896" y1="379" x2="896" y2="421"/>
+      <line x1="938" y1="379" x2="938" y2="421"/>
+    </g>
+    <!-- Coupling dots -->
+    <g fill="#18181b">
+      <circle cx="812" cy="382" r="2"/><circle cx="812" cy="400" r="2"/><circle cx="812" cy="418" r="2"/>
+      <circle cx="854" cy="391" r="2"/><circle cx="854" cy="409" r="2"/><circle cx="854" cy="418" r="2"/>
+      <circle cx="896" cy="382" r="2"/><circle cx="896" cy="391" r="2"/><circle cx="896" cy="409" r="2"/>
+      <circle cx="938" cy="382" r="2"/><circle cx="938" cy="400" r="2"/><circle cx="938" cy="418" r="2"/>
+    </g>
+  </g>
+  <text x="873" y="434" text-anchor="middle" class="box-sub">4 lateral StrandLinks (L19, 23, 26, 29) + tied θ<tspan baseline-shift="sub" font-size="8">loop</tspan></text>
+
+  <!-- Wire out of L18..29: branches DOWN to Euler ODE Accumulator (Tape 4) and RIGHT on pass N-1 to StrandMerge -->
+  <path d="M 984,394 L 1018,394" class="wire"/>
+  <circle cx="1018" cy="394" r="3.4" fill="#18181b"/>
+  <!-- Drop Δ_p down into Tape 4 Euler Accumulator -->
+  <path d="M 1018,394 L 1018,494" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="1002" y="454" text-anchor="end" class="wire-top">Δ<tspan baseline-shift="sub" font-size="8.5">p</tspan></text>
+
+  <!-- ── TAPE 4: EULER ODE ACCUMULATION & VERTICAL LOOP FEEDBACK ────────── -->
+  <!-- Euler Step Box -->
+  <rect x="944" y="496" width="166" height="58" rx="6" fill="#ffffff" stroke="#7c3aed" stroke-width="1.65"/>
+  <text x="1027" y="516" text-anchor="middle" class="box-lbl" fill="#5b21b6">Euler Step (Δt)</text>
+  <text x="1027" y="532" text-anchor="middle" class="box-sub">h ← h + <tspan font-weight="700">1/(N−1)</tspan>·(tanh γ<tspan baseline-shift="sub" font-size="8">k</tspan>·Δ<tspan baseline-shift="sub" font-size="8">p</tspan></text>
+  <text x="1027" y="546" text-anchor="middle" class="box-sub">+ O<tspan baseline-shift="sub" font-size="8">B</tspan>O<tspan baseline-shift="sub" font-size="8">A</tspan>·RMS(Δ<tspan baseline-shift="sub" font-size="8">p</tspan>))</text>
+
+  <!-- Toroidal vertical feedback wire looping BACK from Euler Step to RMSMatch for laps p = 1..N-1! -->
+  <path d="M 944,525 L 680,525 L 680,424" class="wire" stroke="#7c3aed" marker-end="url(#arr-purp)"/>
+  <!-- Cyan K-parallel dashed indicator riding alongside feedback loop -->
+  <path d="M 940,532 L 672,532 L 672,426" class="wire-cyan-dash"/>
+  <rect x="748" y="511" width="144" height="24" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.15"/>
+  <text x="820" y="527" text-anchor="middle" class="tag" fill="#5b21b6">↻ N−1 vertical laps (K parallel)</text>
+
+  <!-- Final exit wire after lap N-1: rises from Euler Accumulator back up to StrandMerge! -->
+  <path d="M 1110,525 L 1126,525 L 1126,388 L 1156,388" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="1142" y="376" text-anchor="middle" class="lift-lbl halo-w">K</text>
+  <text x="1142" y="403" text-anchor="middle" class="wire-top halo-w">[S, D]</text>
+
+  <!-- ── SINGLE FUSION & OUTPUT TRUNK (L30..39) ── -->
+  <!-- Box: StrandMerge (L30) collapses K -> 1 ONCE -->
+  <rect x="1158" y="356" width="84" height="64" rx="6" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.7"/>
+  <text x="1200" y="381" text-anchor="middle" class="box-lbl" fill="#0369a1">Merge</text>
+  <text x="1200" y="397" text-anchor="middle" class="box-sub">L30 (once)</text>
+  <text x="1200" y="411" text-anchor="middle" class="lift-lbl">K → 1</text>
+
+  <!-- Wire Merge -> L30..39 -->
+  <path d="M 1242,388 L 1264,388" class="wire" marker-end="url(#arr-blk)"/>
+
+  <!-- Box: L30..39 + LM Head -->
+  <rect x="1266" y="356" width="94" height="64" rx="6" fill="#ffffff" stroke="#18181b" stroke-width="1.6"/>
+  <text x="1313" y="381" text-anchor="middle" class="box-lbl">L30..39</text>
+  <text x="1313" y="397" text-anchor="middle" class="box-sub">+ Final Norm</text>
+  <text x="1313" y="411" text-anchor="middle" class="box-sub">+ LM Head</text>
+
+  <!-- Output logits wire -->
+  <path d="M 1360,388 L 1410,388" class="wire" marker-end="url(#arr-blk)"/>
+  <text x="1394" y="379" text-anchor="middle" class="wire-top halo-w">[S, V]</text>
+  <text x="1394" y="403" text-anchor="middle" class="wire-bot halo-w">logits</text>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <!-- PANEL B: CATEGORICAL TOPOLOGY COMPARISON (strand vs torus) y = 602..868 -->
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <line x1="28" y1="596" x2="1392" y2="596" stroke="#d1d5db" stroke-width="1.1"/>
+
+  <!-- Left Card: Mode A — Multi-Filament Braided Torus (strand, WINNER) -->
+  <rect x="34" y="612" width="664" height="248" rx="6" fill="#faf9ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="54" y="636" class="mod-hdr" fill="#5b21b6">A. Multi-Filament Braided Torus (mode = strand) — Winner under Euler Δt</text>
+  <text x="54" y="652" class="mod-sub">K individuated vertical tori coupled laterally by StrandLinks; K axis stays lifted until single L30 merge</text>
+
+  <!-- Mini String Diagram A -->
+  <!-- Root -->
+  <path d="M 60,726 L 106,726" class="wire" marker-end="url(#arr-blk)"/>
+  <rect x="108" y="704" width="60" height="44" rx="5" fill="#f1fbf1" stroke="#3f9b42" stroke-width="1.4"/>
+  <text x="138" y="730" text-anchor="middle" class="box-lbl" font-size="11.5">L0..9</text>
+  <!-- Split fan-out into 4 strands -->
+  <path d="M 168,726 C 188,726 190,686 218,686" class="wire-thin" stroke="#0284c7"/>
+  <path d="M 168,726 C 188,726 190,712 218,712" class="wire-thin" stroke="#db2777"/>
+  <path d="M 168,726 C 188,726 190,740 218,740" class="wire-thin" stroke="#d97706"/>
+  <path d="M 168,726 C 188,726 190,766 218,766" class="wire-thin" stroke="#059669"/>
+
+  <!-- Parallel individual vertical torus rings! -->
+  <rect x="218" y="672" width="290" height="114" rx="6" fill="#f5f3ff" stroke="#8b3fd1" stroke-width="1.25" stroke-dasharray="5,3"/>
+  <!-- 4 parallel strands with individual loop-back arcs + lateral cross-links -->
+  <g fill="none">
+    <!-- Strand 0 (blue) -->
+    <line x1="226" y1="686" x2="500" y2="686" stroke="#0284c7" stroke-width="1.8"/>
+    <path d="M 468,686 C 468,676 266,676 266,686" stroke="#0284c7" stroke-width="1.15" stroke-dasharray="3,2"/>
+    <!-- Strand 1 (pink) -->
+    <line x1="226" y1="712" x2="500" y2="712" stroke="#db2777" stroke-width="1.8"/>
+    <path d="M 468,712 C 468,702 266,702 266,712" stroke="#db2777" stroke-width="1.15" stroke-dasharray="3,2"/>
+    <!-- Strand 2 (amber) -->
+    <line x1="226" y1="740" x2="500" y2="740" stroke="#d97706" stroke-width="1.8"/>
+    <path d="M 468,740 C 468,730 266,730 266,740" stroke="#d97706" stroke-width="1.15" stroke-dasharray="3,2"/>
+    <!-- Strand 3 (green) -->
+    <line x1="226" y1="766" x2="500" y2="766" stroke="#059669" stroke-width="1.8"/>
+    <path d="M 468,766 C 468,756 266,756 266,766" stroke="#059669" stroke-width="1.15" stroke-dasharray="3,2"/>
+  </g>
+  <!-- Lateral StrandLink boxes across all K strands -->
+  <rect x="288" y="679" width="24" height="94" rx="3" fill="#ffffff" stroke="#18181b" stroke-width="1.15"/>
+  <text x="300" y="730" text-anchor="middle" class="box-sub" font-size="9" transform="rotate(-90 300 730)">L19</text>
+  <rect x="342" y="679" width="24" height="94" rx="3" fill="#ffffff" stroke="#18181b" stroke-width="1.15"/>
+  <text x="354" y="730" text-anchor="middle" class="box-sub" font-size="9" transform="rotate(-90 354 730)">L23</text>
+  <rect x="396" y="679" width="24" height="94" rx="3" fill="#ffffff" stroke="#18181b" stroke-width="1.15"/>
+  <text x="408" y="730" text-anchor="middle" class="box-sub" font-size="9" transform="rotate(-90 408 730)">L26</text>
+  <rect x="448" y="679" width="24" height="94" rx="3" fill="#ffffff" stroke="#18181b" stroke-width="1.15"/>
+  <text x="460" y="730" text-anchor="middle" class="box-sub" font-size="9" transform="rotate(-90 460 730)">L29</text>
+  <text x="363" y="799" text-anchor="middle" class="tag" fill="#5b21b6">K private loops (↻ N laps, Δt = 1/(N−1)) + lateral links</text>
+
+  <!-- Single fuse at L30 -->
+  <path d="M 508,686 C 534,686 534,726 558,726" class="wire-thin" stroke="#0284c7"/>
+  <path d="M 508,712 C 534,712 534,726 558,726" class="wire-thin" stroke="#db2777"/>
+  <path d="M 508,740 C 534,740 534,726 558,726" class="wire-thin" stroke="#d97706"/>
+  <path d="M 508,766 C 534,766 534,726 558,726" class="wire-thin" stroke="#059669"/>
+  <rect x="558" y="704" width="68" height="44" rx="5" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+  <text x="592" y="724" text-anchor="middle" class="box-lbl" font-size="11">Merge</text>
+  <text x="592" y="738" text-anchor="middle" class="box-sub" font-size="9.5">L30..39</text>
+  <path d="M 626,726 L 674,726" class="wire" marker-end="url(#arr-blk)"/>
+
+  <!-- Empirical metrics strip A -->
+  <rect x="52" y="814" width="628" height="34" rx="4" fill="#ede9fe" stroke="#c4b5fd" stroke-width="1"/>
+  <text x="366" y="835" text-anchor="middle" class="metric" fill="#4c1d95">Matched N=12 (4090): OOD PPL 51.33 (−1.58) · MCQ 62.5% · Recall@1 75.0% (+16.7%) · RankMe 37.3 · 16–38 tok/s</text>
+
+  <!-- Right Card: Mode B — Pinched Bottleneck Torus (torus) -->
+  <rect x="722" y="612" width="664" height="248" rx="6" fill="#f9fcfe" stroke="#0284c7" stroke-width="1.4"/>
+  <text x="742" y="636" class="mod-hdr" fill="#0369a1">B. Pinched Bottleneck Torus (mode = torus) — Consensus Re-Entry</text>
+  <text x="742" y="652" class="mod-sub">All K strands pinch to 1 consensus vector at L30 and re-broadcast 1 → K at L10 on every lap</text>
+
+  <!-- Mini String Diagram B -->
+  <path d="M 748,726 L 792,726" class="wire" marker-end="url(#arr-blk)"/>
+  <rect x="794" y="704" width="58" height="44" rx="5" fill="#f1fbf1" stroke="#3f9b42" stroke-width="1.4"/>
+  <text x="823" y="730" text-anchor="middle" class="box-lbl" font-size="11.5">L0..9</text>
+
+  <!-- Re-entry junction circle at L10 -->
+  <circle cx="878" cy="726" r="10" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.6"/>
+  <text x="878" y="730" text-anchor="middle" class="box-lbl" font-size="12">+</text>
+  <path d="M 852,726 L 866,726" class="wire" marker-end="url(#arr-blk)"/>
+
+  <!-- Fan-out to K strands across L10..29 -->
+  <path d="M 888,726 C 904,726 908,690 932,690 L 1142,690 C 1166,690 1168,726 1188,726" fill="none" stroke="#0284c7" stroke-width="1.7"/>
+  <path d="M 888,726 C 904,726 908,714 932,714 L 1142,714 C 1166,714 1168,726 1188,726" fill="none" stroke="#db2777" stroke-width="1.7"/>
+  <path d="M 888,726 C 904,726 908,738 932,738 L 1142,738 C 1166,738 1168,726 1188,726" fill="none" stroke="#d97706" stroke-width="1.7"/>
+  <path d="M 888,726 C 904,726 908,762 932,762 L 1142,762 C 1166,762 1168,726 1188,726" fill="none" stroke="#059669" stroke-width="1.7"/>
+
+  <rect x="932" y="676" width="210" height="98" rx="6" fill="none" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="5,3"/>
+  <text x="1037" y="729" text-anchor="middle" class="box-lbl" font-size="11.5" fill="#0369a1">L10..29 (6 Links)</text>
+
+  <!-- Bottleneck Merge Pinch at L30 -->
+  <rect x="1188" y="704" width="64" height="44" rx="5" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.6"/>
+  <text x="1220" y="723" text-anchor="middle" class="box-lbl" font-size="11" fill="#991b1b">Pinch</text>
+  <text x="1220" y="737" text-anchor="middle" class="box-sub" font-size="9.5">K → 1</text>
+
+  <!-- Single-wire consensus feedback loop back to L10 -->
+  <path d="M 1220,748 L 1220,792 L 878,792 L 878,738" class="wire" stroke="#b91c1c" marker-end="url(#arr-red)"/>
+  <rect x="966" y="780" width="166" height="22" rx="11" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.1"/>
+  <text x="1049" y="795" text-anchor="middle" class="tag" fill="#991b1b">↻ 1-vector consensus loop</text>
+
+  <!-- Exit to L30..39 -->
+  <path d="M 1252,726 L 1280,726" class="wire" marker-end="url(#arr-blk)"/>
+  <rect x="1282" y="704" width="66" height="44" rx="5" fill="#ffffff" stroke="#18181b" stroke-width="1.4"/>
+  <text x="1315" y="730" text-anchor="middle" class="box-lbl" font-size="11">L30..39</text>
+  <path d="M 1348,726 L 1372,726" class="wire" marker-end="url(#arr-blk)"/>
+
+  <!-- Empirical metrics strip B -->
+  <rect x="740" y="814" width="628" height="34" rx="4" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+  <text x="1054" y="835" text-anchor="middle" class="metric" fill="#0c4a6e">Matched N=12 (4090): OOD PPL 51.08 (−1.83) · MCQ 58.3% · Recall@1 58.3% · RankMe 29.4 · 11–29 tok/s</text>
+
+  <!-- Caption Footer (LaTeX paper figure caption style) -->
+  <text x="710" y="888" text-anchor="middle" class="cap">
+    <tspan class="cap-b">Figure 1: </tspan><tspan dx="3">Categorical data-flow representation of Braid's Multi-Filament Euler Torus. Double-dashed dividers separate parameter, KV/anchor tape, core activation,</tspan>
+  </text>
+  <text x="710" y="906" text-anchor="middle" class="cap">
+    and Euler residual chains. Keeping the K-strand axis lifted across N vertical laps with Δt = 1/(N−1) avoids consensus over-homogenization while preserving lateral StrandLink exchange.
+  </text>
+</svg>

@@ -59,6 +59,8 @@ class BraidBackend : public QObject {
     Q_PROPERTY(QString voiceSummary READ voiceSummary NOTIFY strandsChanged)
     Q_PROPERTY(int loopPasses READ loopPasses NOTIFY strandsChanged)
     Q_PROPERTY(QString loopMode READ loopMode NOTIFY strandsChanged)
+    Q_PROPERTY(bool torusPresent READ torusPresent NOTIFY strandsChanged)
+    Q_PROPERTY(bool torusEulerScale READ torusEulerScale NOTIFY strandsChanged)
 
     // [1] WEAVE + 4-way Compare
     Q_PROPERTY(bool weaveRunning READ weaveRunning NOTIFY weaveChanged)
@@ -159,6 +161,8 @@ public:
     QString voiceSummary() const;
     int loopPasses() const { return m_loopPasses; }
     QString loopMode() const { return m_loopMode; }
+    bool torusPresent() const { return m_torusPresent; }
+    bool torusEulerScale() const { return m_torusEulerScale; }
 
     bool weaveRunning() const { return m_weaveRunning; }
     QString weavePrompt() const { return m_weavePrompt; }
@@ -264,6 +268,7 @@ public:
 
     // Grow & Local Models
     Q_INVOKABLE void startGrow(const QVariantMap &config);
+    Q_INVOKABLE void startTorusTrain(const QVariantMap &config);
     Q_INVOKABLE void cancelGrow();
     Q_INVOKABLE void loadLocalModel(const QString &name);
     Q_INVOKABLE void deleteLocalModel(const QString &name);
@@ -357,6 +362,8 @@ private:
     QVariantList m_valueOffMask;
     int m_loopPasses = 1;
     QString m_loopMode = "strand";
+    bool m_torusPresent = false;
+    bool m_torusEulerScale = false;
 
     bool m_weaveRunning = false;
     QString m_weavePrompt;

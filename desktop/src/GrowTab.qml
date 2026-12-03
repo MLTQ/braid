@@ -13,7 +13,7 @@ Item {
     readonly property color textPrimary: "#e5e7eb"
     readonly property color textMuted: "#7b8599"
 
-    property string growMode: "domain"        // "domain" | "character"
+    property string growMode: "domain"        // "domain" | "character" | "torus"
     property string memoryPolicy: "shared"    // "shared" | "private"
     property string baseModel: "main"
     property string outputName: "finance-physics"
@@ -22,6 +22,11 @@ Item {
     property int seqLen: 256
     property double lrVal: 0.0003
     property string sceneScriptText: ""
+    property string torusMode: "strand"       // "strand" (multi-filament) | "torus" (pinched)
+    property int torusPasses: 8
+    property int torusSteps: 100
+    property string torusCorpusPaths: ""
+    property string torusCorpusText: ""
 
     ListModel {
         id: newSelvesModel
@@ -84,6 +89,21 @@ Item {
     }
 
     function triggerGrow() {
+        if (root.growMode === "torus") {
+            backend.startTorusTrain({
+                base: root.baseModel,
+                output_name: root.outputName,
+                mode: root.torusMode,
+                passes: root.torusPasses,
+                steps: root.torusSteps,
+                seq_len: Math.min(root.seqLen, 256),
+                lr: 0.0008,
+                gate_lr: 0.005,
+                corpus_paths: root.torusCorpusPaths,
+                corpus_text: root.torusCorpusText
+            })
+            return
+        }
         var arr = []
         for (var i = 0; i < newSelvesModel.count; ++i) {
             var it = newSelvesModel.get(i)
@@ -169,14 +189,27 @@ Item {
                             spacing: 4
                             Text { text: "MODE:"; font.family: "monospace"; font.pixelSize: 9; color: textMuted; height: 24; verticalAlignment: Text.AlignVCenter }
                             Repeater {
-                                model: [{ id: "domain", lbl: "DOMAIN / TEXTBOOKS" }, { id: "character", lbl: "NOVEL CHARACTERS" }]
+                                model: [
+                                    { id: "domain",    lbl: "DOMAIN / TEXTBOOKS" },
+                                    { id: "character", lbl: "NOVEL CHARACTERS" },
+                                    { id: "torus",     lbl: "EULER TORUS LOOP" }
+                                ]
                                 delegate: Rectangle {
                                     height: 24; width: mT.implicitWidth + 14; radius: Math.min(3, theme.radius)
                                     property bool act: root.growMode === modelData.id
                                     color: act ? Qt.rgba(Qt.color(root.accent).r, Qt.color(root.accent).g, Qt.color(root.accent).b, 0.22) : "#141a27"
                                     border.width: 1; border.color: act ? root.accent : panelBorder
                                     Text { id: mT; anchors.centerIn: parent; text: modelData.lbl; font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? textPrimary : textMuted }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.growMode = modelData.id }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.growMode = modelData.id
+                                            if (modelData.id === "torus") {
+                                                root.outputName = "euler-" + root.torusMode + "-" + root.torusPasses + "p"
+                                                root.seqLen = 128
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -218,8 +251,110 @@ Item {
                 }
             }
 
+            // ── EULER TORUS TRAINER CARD (TORUS MODE) ──
+            Rectangle {
+                visible: root.growMode === "torus"
+                Layout.fillWidth: true
+                Layout.preferredHeight: torusCardCol.implicitHeight + 22
+                radius: Math.min(4, theme.radius)
+                color: panelBg; border.width: 1; border.color: "#7c3aed"
+
+                ColumnLayout {
+                    id: torusCardCol
+                    anchors.fill: parent; anchors.margins: 11; spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "WEIGHT-TIED EULER TOROIDAL LOOP TRAINER (Δt = 1/(N−1) · NATIVE CUDA)"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: "#c4b5fd" }
+                        Item { Layout.fillWidth: true }
+                        Text { text: "Δt = 1/" + Math.max(1, root.torusPasses - 1) + " · L" + (root.torusMode === "strand" ? "18..29" : "10..29"); font.family: "monospace"; font.pixelSize: 9; color: "#34d399" }
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Row {
+                            spacing: 4
+                            Text { text: "TOPOLOGY:"; font.family: "monospace"; font.pixelSize: 9; color: textMuted; height: 24; verticalAlignment: Text.AlignVCenter }
+                            Repeater {
+                                model: [
+                                    { id: "strand", lbl: "MULTI-FILAMENT TORI (STRAND · REC)" },
+                                    { id: "torus",  lbl: "PINCHED CONSENSUS (TORUS)" }
+                                ]
+                                delegate: Rectangle {
+                                    height: 24; width: ttLbl.implicitWidth + 14; radius: 3
+                                    property bool act: root.torusMode === modelData.id
+                                    color: act ? Qt.rgba(0.65, 0.55, 0.98, 0.24) : "#141a27"
+                                    border.width: 1; border.color: act ? "#a78bfa" : panelBorder
+                                    Text { id: ttLbl; anchors.centerIn: parent; text: modelData.lbl; font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? "#c4b5fd" : textMuted }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.torusMode = modelData.id
+                                            root.outputName = "euler-" + root.torusMode + "-" + root.torusPasses + "p"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row {
+                            spacing: 4
+                            Text { text: "MATCHED DEPTH N:"; font.family: "monospace"; font.pixelSize: 9; color: textMuted; height: 24; verticalAlignment: Text.AlignVCenter }
+                            Repeater {
+                                model: [2, 3, 4, 6, 8, 12]
+                                delegate: Rectangle {
+                                    height: 24; width: 36; radius: 3
+                                    property bool act: root.torusPasses === modelData
+                                    color: act ? Qt.rgba(0.22, 0.74, 0.97, 0.22) : "#141a27"
+                                    border.width: 1; border.color: act ? "#38bdf8" : panelBorder
+                                    Text { anchors.centerIn: parent; text: modelData + "×"; font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? "#38bdf8" : textMuted }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.torusPasses = modelData
+                                            root.outputName = "euler-" + root.torusMode + "-" + root.torusPasses + "p"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.preferredHeight: 28; radius: 3
+                        color: "#0b0d12"; border.width: 1; border.color: panelBorder
+                        TextInput {
+                            anchors.fill: parent; anchors.margins: 6
+                            text: root.torusCorpusPaths
+                            font.family: "monospace"; font.pixelSize: 10; color: textPrimary
+                            verticalAlignment: Text.AlignVCenter
+                            onTextEdited: root.torusCorpusPaths = text
+                            Text { visible: parent.text.length === 0; text: "Optional corpus paths (.pdf, .md, .txt, comma-separated — blank uses project READMEs)"; font.family: "monospace"; font.pixelSize: 9; color: "#4b5563"; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.preferredHeight: 62; radius: 3
+                        color: "#0b0d12"; border.width: 1; border.color: panelBorder
+                        ScrollView {
+                            anchors.fill: parent; anchors.margins: 4; clip: true
+                            TextArea {
+                                text: root.torusCorpusText
+                                placeholderText: "Optional inline adaptation corpus text…"
+                                font.family: "monospace"; font.pixelSize: 10; color: textPrimary
+                                placeholderTextColor: "#4b5563"
+                                background: null; wrapMode: TextArea.Wrap
+                                onTextChanged: { if (text !== root.torusCorpusText) root.torusCorpusText = text }
+                            }
+                        }
+                    }
+                }
+            }
+
             // ── NEW SELVES LIST ──
             RowLayout {
+                visible: root.growMode !== "torus"
                 Layout.fillWidth: true
                 Text { text: "NEW SELVES TO GROW (SUPPORTS .PDF TEXTBOOKS, .MD, .TXT, .JSONL, DIRECTORIES, OR INLINE PASTE)"; font.family: "monospace"; font.pixelSize: 9; font.bold: true; color: textMuted }
                 Item { Layout.fillWidth: true }
@@ -238,6 +373,7 @@ Item {
             }
 
             ColumnLayout {
+                visible: root.growMode !== "torus"
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -424,7 +560,7 @@ Item {
                             border.width: backend.growRunning ? 1 : 0; border.color: "#f87171"
                             Text {
                                 anchors.centerIn: parent
-                                text: backend.growRunning ? "CANCEL GROW" : "GROW & TRAIN"
+                                text: backend.growRunning ? "CANCEL" : (root.growMode === "torus" ? "TRAIN EULER TORUS" : "GROW & TRAIN")
                                 font.family: "monospace"; font.pixelSize: 10; font.bold: true
                                 color: backend.growRunning ? "#f87171" : (backend.healthy ? theme.accentForeground : textMuted)
                             }

@@ -1745,6 +1745,7 @@ QJsonObject BraidEngine::stateJson() const {
     o["torus_mode"] = QString::fromStdString(m_cfg.torusMode);
     o["torus_passes"] = m_cfg.torusPasses;
     o["torus_present"] = m_torus.present;
+    o["torus_euler_scale"] = m_cfg.torusEulerScale;
     if (m_torus.present && !m_torus.passGateHost.empty()) {
         QJsonArray ga;
         for (float g : m_torus.passGateHost) ga.append(std::round(double(std::tanh(g)) * 10000.0) / 10000.0);

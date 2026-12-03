@@ -192,7 +192,7 @@ ApplicationWindow {
                     }
                 }
 
-                // Quick TOROIDAL LOOP badge
+                // Quick TOROIDAL LOOP badge (cycles 1× → 2× → 4× → 6× → 8× → 12×)
                 Rectangle {
                     Layout.preferredHeight: 26
                     Layout.preferredWidth: lpTxt.implicitWidth + 16
@@ -207,12 +207,21 @@ ApplicationWindow {
                         font.pixelSize: 10
                         font.bold: backend.loopPasses > 1
                         color: backend.loopPasses > 1 ? "#c4b5fd" : textMuted
-                        text: backend.loopPasses > 1 ? ("LOOP " + backend.loopPasses + "× " + backend.loopMode.toUpperCase()) : "LOOP 1×"
+                        text: {
+                            if (backend.loopPasses <= 1) return "LOOP 1×"
+                            var tag = (backend.loopMode === "strand" ? "TORI " : "TORUS ") + backend.loopPasses + "×"
+                            if (backend.torusEulerScale) tag += " · Δt=1/" + (backend.loopPasses - 1)
+                            return tag
+                        }
                     }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.setLoopPasses((backend.loopPasses % 3) + 1)
+                        onClicked: {
+                            var presets = [1, 2, 4, 6, 8, 12]
+                            var idx = presets.indexOf(backend.loopPasses)
+                            backend.setLoopPasses(presets[(idx + 1) % presets.length])
+                        }
                     }
                 }
 
@@ -392,8 +401,15 @@ ApplicationWindow {
                                             elide: Text.ElideRight
                                         }
                                         Text {
-                                            text: modelData.memory_policy === "private" ? "PRIV" : "SHR"
-                                            font.family: "monospace"; font.pixelSize: 8; color: textMuted
+                                            text: {
+                                                if (modelData.torus_mode && modelData.torus_mode !== "none" && modelData.torus_passes > 1) {
+                                                    return modelData.torus_passes + "× " + (modelData.torus_mode === "strand" ? "TORI" : "TORUS") + (modelData.torus_euler ? " Δt" : "")
+                                                }
+                                                return modelData.memory_policy === "private" ? "PRIV" : "SHR"
+                                            }
+                                            font.family: "monospace"; font.pixelSize: 8
+                                            font.bold: !!(modelData.torus_euler)
+                                            color: (modelData.torus_mode && modelData.torus_mode !== "none" && modelData.torus_passes > 1) ? "#c4b5fd" : textMuted
                                         }
                                     }
                                     MouseArea {
@@ -520,38 +536,51 @@ ApplicationWindow {
                             }
                         }
 
-                        // ── TOROIDAL VERTICAL LOOP (2D DEPTH) ──
+                        // ── EULER TOROIDAL VERTICAL LOOP (2D DEPTH) ──
                         RowLayout {
                             Layout.fillWidth: true
-                            Text { text: "TOROIDAL LOOP"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: "#c4b5fd" }
+                            Text { text: "EULER TOROIDAL LOOP"; font.family: "monospace"; font.pixelSize: 10; font.bold: true; color: "#c4b5fd" }
                             Item { Layout.fillWidth: true }
-                            Text { text: backend.loopPasses + "× · " + backend.loopMode.toUpperCase(); font.family: "monospace"; font.pixelSize: 9; color: textMuted }
+                            Text {
+                                text: backend.loopPasses > 1
+                                      ? (backend.loopPasses + "× · " + (backend.torusEulerScale ? ("Δt=1/" + (backend.loopPasses - 1)) : "unscaled"))
+                                      : "1× BASE"
+                                font.family: "monospace"; font.pixelSize: 9
+                                color: backend.torusEulerScale && backend.loopPasses > 1 ? "#34d399" : textMuted
+                            }
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: 3
                             Repeater {
-                                model: [1, 2, 3]
+                                model: [1, 2, 3, 4, 6, 8, 12]
                                 delegate: Rectangle {
-                                    Layout.preferredWidth: 34; Layout.preferredHeight: 24
+                                    Layout.fillWidth: true; Layout.preferredHeight: 24
                                     radius: Math.min(4, theme.radius)
                                     property bool act: backend.loopPasses === modelData
-                                    color: act ? Qt.rgba(0.65, 0.55, 0.98, 0.24) : "#131926"
+                                    color: act ? Qt.rgba(0.65, 0.55, 0.98, 0.26) : "#131926"
                                     border.width: 1; border.color: act ? "#a78bfa" : panelBorder
                                     Text { anchors.centerIn: parent; text: modelData + "×"; font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? "#c4b5fd" : textMuted }
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.setLoopPasses(modelData) }
                                 }
                             }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
                             Repeater {
-                                model: ["strand", "torus"]
+                                model: [
+                                    { id: "strand", lbl: "MULTI-TORI (STRAND)" },
+                                    { id: "torus",  lbl: "PINCHED (TORUS)" }
+                                ]
                                 delegate: Rectangle {
                                     Layout.fillWidth: true; Layout.preferredHeight: 24
                                     radius: Math.min(4, theme.radius)
-                                    property bool act: backend.loopMode === modelData
+                                    property bool act: backend.loopMode === modelData.id
                                     color: act ? Qt.rgba(0.22, 0.74, 0.97, 0.20) : "#131926"
                                     border.width: 1; border.color: act ? "#38bdf8" : panelBorder
-                                    Text { anchors.centerIn: parent; text: modelData.toUpperCase(); font.family: "monospace"; font.pixelSize: 9; font.bold: act; color: act ? "#38bdf8" : textMuted }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.setLoopMode(modelData) }
+                                    Text { anchors.centerIn: parent; text: modelData.lbl; font.family: "monospace"; font.pixelSize: 8; font.bold: act; color: act ? "#38bdf8" : textMuted }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.setLoopMode(modelData.id) }
                                 }
                             }
                         }
