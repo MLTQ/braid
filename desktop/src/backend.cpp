@@ -234,7 +234,8 @@ void BraidBackend::scanLocalModels() {
         for (const QString &name : ckptDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
             QString cfgPath = ckptDir.filePath(name + "/config.json");
             QString stPath = ckptDir.filePath(name + "/model.safetensors");
-            if (!QFileInfo::exists(cfgPath) || !QFileInfo::exists(stPath)) continue;
+            QString ovPath = ckptDir.filePath(name + "/overlay.safetensors");
+            if (!QFileInfo::exists(cfgPath) || (!QFileInfo::exists(stPath) && !QFileInfo::exists(ovPath))) continue;
             QVariantMap item;
             item["name"] = name;
             int k = 0;
@@ -935,13 +936,16 @@ void BraidBackend::startTorusTrain(const QVariantMap &config) {
 
     braid::TorusTrainConfig tcfg;
     tcfg.baseModel = config.value("base", m_revision).toString().toStdString();
-    tcfg.outputName = config.value("output_name", "euler-strand-custom").toString().trimmed().toStdString();
+    tcfg.outputName = config.value("output_name", "torus-v2-strand-4p").toString().trimmed().toStdString();
     tcfg.mode = config.value("mode", "strand").toString().toStdString();
-    tcfg.maxPasses = std::clamp(config.value("passes", 8).toInt(), 2, 12);
-    tcfg.steps = std::max(10, config.value("steps", 100).toInt());
+    tcfg.maxPasses = std::clamp(config.value("passes", 4).toInt(), 2, 12);
+    tcfg.steps = std::max(10, config.value("steps", 120).toInt());
     tcfg.seqLen = std::clamp(config.value("seq_len", 128).toInt(), 64, 512);
-    tcfg.lr = float(config.value("lr", 8e-4).toDouble());
-    tcfg.gateLr = float(config.value("gate_lr", 5e-3).toDouble());
+    tcfg.lr = float(config.value("lr", 4e-4).toDouble());
+    tcfg.gateLr = float(config.value("gate_lr", 4e-3).toDouble());
+    tcfg.gradAccum = std::clamp(config.value("grad_accum", 2).toInt(), 1, 16);
+    tcfg.multiSelfMix = float(std::clamp(config.value("multiself_mix", 0.25).toDouble(), 0.0, 1.0));
+    tcfg.saveOverlayOnly = true;
     tcfg.tiedWeights = true;
     tcfg.fixedPasses = true;
     tcfg.inlineCorpus = config.value("corpus_text").toString().toStdString();

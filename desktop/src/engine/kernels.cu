@@ -274,6 +274,54 @@ void gpuStridedBatchedLinearBF16(GpuContext &ctx,
         CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "gpuStridedBatchedLinearBF16");
 }
 
+void gpuStridedBatchedGemmBF16(GpuContext &ctx,
+                               bool transA, bool transB,
+                               const uint16_t *A, long long strideA,
+                               const uint16_t *B, long long strideB,
+                               uint16_t *C, long long strideC,
+                               int M, int N, int K, int batchCount,
+                               float alpha, float beta) {
+    cublasOperation_t opB = transB ? CUBLAS_OP_T : CUBLAS_OP_N;
+    cublasOperation_t opA = transA ? CUBLAS_OP_T : CUBLAS_OP_N;
+    int ldB = transB ? K : N;
+    int ldA = transA ? M : K;
+    checkCublas(cublasGemmStridedBatchedEx(
+        static_cast<cublasHandle_t>(ctx.cublas),
+        opB, opA,
+        N, M, K,
+        &alpha,
+        B, CUDA_R_16BF, ldB, strideB,
+        A, CUDA_R_16BF, ldA, strideA,
+        &beta,
+        C, CUDA_R_16BF, N, strideC,
+        batchCount,
+        CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "gpuStridedBatchedGemmBF16");
+}
+
+void gpuStridedBatchedGemmBF16ToF32(GpuContext &ctx,
+                                    bool transA, bool transB,
+                                    const uint16_t *A, long long strideA,
+                                    const uint16_t *B, long long strideB,
+                                    float *C, long long strideC,
+                                    int M, int N, int K, int batchCount,
+                                    float alpha, float beta) {
+    cublasOperation_t opB = transB ? CUBLAS_OP_T : CUBLAS_OP_N;
+    cublasOperation_t opA = transA ? CUBLAS_OP_T : CUBLAS_OP_N;
+    int ldB = transB ? K : N;
+    int ldA = transA ? M : K;
+    checkCublas(cublasGemmStridedBatchedEx(
+        static_cast<cublasHandle_t>(ctx.cublas),
+        opB, opA,
+        N, M, K,
+        &alpha,
+        B, CUDA_R_16BF, ldB, strideB,
+        A, CUDA_R_16BF, ldA, strideA,
+        &beta,
+        C, CUDA_R_32F, N, strideC,
+        batchCount,
+        CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), "gpuStridedBatchedGemmBF16ToF32");
+}
+
 // ── Warp & Block reduction helpers ────────────────────────────────────────────
 
 __device__ __forceinline__ float warpReduceSum(float val) {
@@ -293,7 +341,9 @@ __device__ __forceinline__ float blockReduceSum256(float val, float *smem) {
     if (wid == 0) val = warpReduceSum(val);
     if (threadIdx.x == 0) smem[0] = val;
     __syncthreads();
-    return smem[0];
+    float out = smem[0];
+    __syncthreads();
+    return out;
 }
 
 __device__ __forceinline__ float blockReduceSum128(float val, float *smem) {
@@ -306,7 +356,32 @@ __device__ __forceinline__ float blockReduceSum128(float val, float *smem) {
     if (wid == 0) val = warpReduceSum(val);
     if (threadIdx.x == 0) smem[0] = val;
     __syncthreads();
-    return smem[0];
+    float out = smem[0];
+    __syncthreads();
+    return out;
+}
+
+__device__ __forceinline__ float blockReduceSumVarFwd(float val, float *smem) {
+    int lane = threadIdx.x & 31;
+    int wid = threadIdx.x >> 5;
+    int nWarps = (blockDim.x + 31) >> 5;
+    val = warpReduceSum(val);
+    if (lane == 0) smem[wid] = val;
+    __syncthreads();
+    val = (threadIdx.x < nWarps) ? smem[lane] : 0.0f;
+    if (wid == 0) val = warpReduceSum(val);
+    if (threadIdx.x == 0) smem[0] = val;
+    __syncthreads();
+    float out = smem[0];
+    __syncthreads();
+    return out;
+}
+
+__device__ __forceinline__ float warpAllReduceSumFwd(float val) {
+    for (int offset = 16; offset > 0; offset >>= 1) {
+        val += __shfl_xor_sync(0xFFFFFFFFu, val, offset);
+    }
+    return val;
 }
 
 // ── Embedding lookup ──────────────────────────────────────────────────────────
@@ -402,14 +477,14 @@ __global__ void qkNormRopeKernel(__nv_bfloat16 *__restrict__ q,
     const __nv_bfloat16 *nw = isQ ? qNormW : kNormW;
 
     float v = __bfloat162float(vec[tid]);
-    __shared__ float smem[4];
-    float sumSq = blockReduceSum128(v * v, smem);
+    __shared__ float smem[8];
+    float sumSq = blockReduceSumVarFwd(v * v, smem);
     float inv = rsqrtf(sumSq / float(Dh) + eps);
     if (nw) v = v * inv * __bfloat162float(nw[tid]);
     else    v = v * inv;
 
-    // Store normed value in shared memory for half-split RoPE
-    __shared__ float xBuf[128];
+    // Store normed value in shared memory for half-split RoPE (supports Dh <= 256)
+    __shared__ float xBuf[256];
     xBuf[tid] = v;
     __syncthreads();
 
@@ -505,11 +580,11 @@ __global__ void gqaAttentionKernel(const __nv_bfloat16 *__restrict__ q,
     float mMax = -1e30f;
     float lSum = 0.0f;
     float acc = 0.0f;
-    __shared__ float smem[4];
+    __shared__ float smem[8];
 
     for (int t = 0; t <= maxKeyPos; ++t) {
         float kv = __bfloat162float(kBase[size_t(t) * Dh + d]);
-        float score = blockReduceSum128(qv * kv, smem);
+        float score = blockReduceSumVarFwd(qv * kv, smem);
 
         float mNew = fmaxf(mMax, score);
         float expOld = expf(mMax - mNew);
@@ -1250,9 +1325,11 @@ __global__ void crossEntropyFwdBwdKernel(const float *__restrict__ logits,
     int row = blockIdx.x;
     if (row >= N) return;
     int tgt = targets[row];
-    __nv_bfloat16 *dl = dLogitsBF16 + size_t(row) * V;
+    __nv_bfloat16 *dl = dLogitsBF16 ? (dLogitsBF16 + size_t(row) * V) : nullptr;
     if (tgt < 0 || tgt >= V) {
-        for (int v = threadIdx.x; v < V; v += blockDim.x) dl[v] = __float2bfloat16(0.0f);
+        if (dl) {
+            for (int v = threadIdx.x; v < V; v += blockDim.x) dl[v] = __float2bfloat16(0.0f);
+        }
         return;
     }
 
@@ -1316,35 +1393,48 @@ __global__ void rmsNormBwdKernel(const __nv_bfloat16 *__restrict__ x,
                                  __nv_bfloat16 *__restrict__ dX,
                                  float *__restrict__ dW,
                                  int N_rows, int D, float eps) {
-    int row = blockIdx.x;
-    if (row >= N_rows) return;
-    const __nv_bfloat16 *xr = x + size_t(row) * D;
-    const __nv_bfloat16 *dr = dOut + size_t(row) * D;
-    __nv_bfloat16 *dxr = dX + size_t(row) * D;
-
-    float sq = 0.0f;
-    float dot = 0.0f;
-    for (int d = threadIdx.x; d < D; d += blockDim.x) {
-        float xv = __bfloat162float(xr[d]);
-        float wv = w ? __bfloat162float(w[d]) : 1.0f;
-        float dv = __bfloat162float(dr[d]);
-        sq += xv * xv;
-        dot += dv * wv * xv;
-    }
     __shared__ float s1[8], s2[8];
-    float sumSq = blockReduceSum256(sq, s1);
-    float sumDot = blockReduceSum256(dot, s2);
-    float inv = rsqrtf(sumSq / float(D) + eps);
-    float coeff = (sumDot * inv * inv) / float(D);
+    float locDw[16] = {};
+    const bool regAccum = (dW != nullptr) && (D <= 4096);
 
-    for (int d = threadIdx.x; d < D; d += blockDim.x) {
-        float xv = __bfloat162float(xr[d]);
-        float wv = w ? __bfloat162float(w[d]) : 1.0f;
-        float dv = __bfloat162float(dr[d]);
-        float gx = inv * (dv * wv - xv * coeff);
-        dxr[d] = __float2bfloat16(gx);
-        if (dW) {
-            atomicAdd(&dW[d], dv * xv * inv);
+    for (int row = blockIdx.x; row < N_rows; row += gridDim.x) {
+        const __nv_bfloat16 *xr = x + size_t(row) * D;
+        const __nv_bfloat16 *dr = dOut + size_t(row) * D;
+        __nv_bfloat16 *dxr = dX + size_t(row) * D;
+
+        float sq = 0.0f;
+        float dot = 0.0f;
+        for (int d = threadIdx.x; d < D; d += blockDim.x) {
+            float xv = __bfloat162float(xr[d]);
+            float wv = w ? __bfloat162float(w[d]) : 1.0f;
+            float dv = __bfloat162float(dr[d]);
+            sq += xv * xv;
+            dot += dv * wv * xv;
+        }
+        float sumSq = blockReduceSum256(sq, s1);
+        float sumDot = blockReduceSum256(dot, s2);
+        float inv = rsqrtf(sumSq / float(D) + eps);
+        float coeff = (sumDot * inv * inv) / float(D);
+
+        int slot = 0;
+        for (int d = threadIdx.x; d < D; d += blockDim.x, ++slot) {
+            float xv = __bfloat162float(xr[d]);
+            float wv = w ? __bfloat162float(w[d]) : 1.0f;
+            float dv = __bfloat162float(dr[d]);
+            float gx = inv * (dv * wv - xv * coeff);
+            dxr[d] = __float2bfloat16(gx);
+            if (regAccum) {
+                locDw[slot] += dv * xv * inv;
+            } else if (dW) {
+                atomicAdd(&dW[d], dv * xv * inv);
+            }
+        }
+        __syncthreads();
+    }
+    if (regAccum) {
+        int slot = 0;
+        for (int d = threadIdx.x; d < D; d += blockDim.x, ++slot) {
+            if (locDw[slot] != 0.0f) atomicAdd(&dW[d], locDw[slot]);
         }
     }
 }
@@ -1352,7 +1442,8 @@ __global__ void rmsNormBwdKernel(const __nv_bfloat16 *__restrict__ x,
 void kRmsNormBwdBF16(void *stream, const uint16_t *x, const uint16_t *w, const uint16_t *dOut,
                      uint16_t *dX, float *dW, int N_rows, int D, float eps) {
     if (N_rows <= 0) return;
-    rmsNormBwdKernel<<<N_rows, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+    int gx = (N_rows < 256) ? N_rows : 256;
+    rmsNormBwdKernel<<<gx, 256, 0, static_cast<cudaStream_t>(stream)>>>(
         reinterpret_cast<const __nv_bfloat16 *>(x),
         reinterpret_cast<const __nv_bfloat16 *>(w),
         reinterpret_cast<const __nv_bfloat16 *>(dOut),
@@ -1752,6 +1843,611 @@ void kStrandCombineBwdInputBF16(void *stream, const float *w, const uint16_t *dM
     strandCombineBwdInputKernel<<<int((total + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(
         w, reinterpret_cast<const __nv_bfloat16 *>(dMerged),
         reinterpret_cast<__nv_bfloat16 *>(dStrands), B_ep, K, S, D);
+}
+
+// ── Toroid v2 Forward Kernels (Contractive Leaky Integrator + Phase Conditioning) ─
+
+__global__ void addTwoKernel(const __nv_bfloat16 *__restrict__ a,
+                             const __nv_bfloat16 *__restrict__ b,
+                             __nv_bfloat16 *__restrict__ out, int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < N) {
+        out[i] = __float2bfloat16(__bfloat162float(a[i]) + __bfloat162float(b[i]));
+    }
+}
+
+void kAddTwoBF16(void *stream, const uint16_t *a, const uint16_t *b, uint16_t *out, int N) {
+    if (N <= 0) return;
+    addTwoKernel<<<(N + 255) / 256, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(a),
+        reinterpret_cast<const __nv_bfloat16 *>(b),
+        reinterpret_cast<__nv_bfloat16 *>(out), N);
+}
+
+__global__ void rmsScaleMatchV2Kernel(const __nv_bfloat16 *__restrict__ src,
+                                      const __nv_bfloat16 *__restrict__ ref,
+                                      const __nv_bfloat16 *__restrict__ bridgeW,
+                                      const __nv_bfloat16 *__restrict__ passEmbedK,
+                                      const float *__restrict__ phaseVecF32,
+                                      __nv_bfloat16 *__restrict__ out,
+                                      int B_ep, int K, int S, int D, float eps) {
+    int row = blockIdx.x;
+    int totalRows = B_ep * K * S;
+    if (row >= totalRows) return;
+    int r = row / S;
+    int k = r % K;
+
+    const __nv_bfloat16 *sr = src + size_t(row) * D;
+    const __nv_bfloat16 *rr = ref ? (ref + size_t(row) * D) : nullptr;
+    __nv_bfloat16 *orow = out + size_t(row) * D;
+
+    float sqS = 0.0f, sqR = 0.0f;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float vs = __bfloat162float(sr[d]);
+        sqS += vs * vs;
+        if (rr) {
+            float vr = __bfloat162float(rr[d]);
+            sqR += vr * vr;
+        }
+    }
+    __shared__ float sm1[8], sm2[8];
+    float sumS = blockReduceSum256(sqS, sm1);
+    float invS = rsqrtf(sumS / float(D) + eps);
+    float rmsR = 1.0f;
+    if (rr) {
+        float sumR = blockReduceSum256(sqR, sm2);
+        rmsR = sqrtf(sumR / float(D) + eps);
+    }
+
+    const __nv_bfloat16 *pe = passEmbedK ? (passEmbedK + size_t(k) * D) : nullptr;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float v = __bfloat162float(sr[d]) * invS;
+        if (bridgeW) v *= __bfloat162float(bridgeW[d]);
+        if (pe) v += __bfloat162float(pe[d]);
+        if (phaseVecF32) v += phaseVecF32[d];
+        orow[d] = __float2bfloat16(v * rmsR);
+    }
+}
+
+void kRmsScaleMatchV2BF16(void *stream,
+                          const uint16_t *src, const uint16_t *ref,
+                          const uint16_t *bridgeW, const uint16_t *passEmbedK,
+                          const float *phaseVecF32, uint16_t *out,
+                          int B_ep, int K, int S, int D, float eps) {
+    int totalRows = B_ep * K * S;
+    if (totalRows <= 0) return;
+    rmsScaleMatchV2Kernel<<<totalRows, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(src),
+        reinterpret_cast<const __nv_bfloat16 *>(ref),
+        reinterpret_cast<const __nv_bfloat16 *>(bridgeW),
+        reinterpret_cast<const __nv_bfloat16 *>(passEmbedK),
+        phaseVecF32,
+        reinterpret_cast<__nv_bfloat16 *>(out),
+        B_ep, K, S, D, eps);
+}
+
+__global__ void leakyBlendKernel(const __nv_bfloat16 *__restrict__ hPrev,
+                                 const __nv_bfloat16 *__restrict__ target,
+                                 const float *__restrict__ alphaK,
+                                 __nv_bfloat16 *__restrict__ hOut,
+                                 int B_ep, int K, int S, int D) {
+    size_t idx = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    size_t total = size_t(B_ep) * K * S * D;
+    if (idx >= total) return;
+    int r = int(idx / (size_t(S) * D));
+    int k = r % K;
+    float a = alphaK[k];
+    float hp = __bfloat162float(hPrev[idx]);
+    float tg = __bfloat162float(target[idx]);
+    hOut[idx] = __float2bfloat16((1.0f - a) * hp + a * tg);
+}
+
+void kLeakyBlendBF16(void *stream, const uint16_t *hPrev, const uint16_t *target,
+                     const float *alphaK_F32, uint16_t *hOut,
+                     int B_ep, int K, int S, int D) {
+    size_t total = size_t(B_ep) * K * S * D;
+    if (total == 0) return;
+    leakyBlendKernel<<<int((total + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(hPrev),
+        reinterpret_cast<const __nv_bfloat16 *>(target),
+        alphaK_F32,
+        reinterpret_cast<__nv_bfloat16 *>(hOut),
+        B_ep, K, S, D);
+}
+
+// ── From-Scratch Native Toroid Pretraining Forward Kernels ────────────────────
+
+template <int TILE_K, int E>
+__global__ void flashGqaFwdKernel(const __nv_bfloat16 *__restrict__ q,
+                                  const __nv_bfloat16 *__restrict__ k,
+                                  const __nv_bfloat16 *__restrict__ v,
+                                  __nv_bfloat16 *__restrict__ out,
+                                  float *__restrict__ lseOut,
+                                  int B, int S, int Hq, int Hkv) {
+    constexpr int Dh = 32 * E;
+    int tid = threadIdx.x;
+    int lane = tid & 31;
+    int wid = tid >> 5; // 0..3 (4 warps per block = 4 query positions)
+
+    int qBlockStart = blockIdx.x * 4;
+    int qPos = qBlockStart + wid;
+    int bh = blockIdx.y;
+    int b = bh / Hq;
+    int hq = bh % Hq;
+    int hkv = hq / (Hq / Hkv);
+    bool validQ = (qPos < S);
+
+    float scale = rsqrtf(float(Dh));
+    float qReg[E];
+    float acc[E];
+    #pragma unroll
+    for (int e = 0; e < E; ++e) {
+        acc[e] = 0.0f;
+        if (validQ) {
+            size_t qOff = ((size_t(b) * S + qPos) * Hq + hq) * Dh + (lane + 32 * e);
+            qReg[e] = __bfloat162float(q[qOff]) * scale;
+        } else {
+            qReg[e] = 0.0f;
+        }
+    }
+
+    float mMax = -1e30f;
+    float lSum = 0.0f;
+
+    __shared__ __nv_bfloat16 sK[TILE_K][Dh + 8];
+    __shared__ __nv_bfloat16 sV[TILE_K][Dh + 8];
+
+    int qBlockMax = min(S - 1, qBlockStart + 3);
+    for (int t0 = 0; t0 <= qBlockMax; t0 += TILE_K) {
+        // Cooperative coalesced tile load across all 128 threads
+        for (int idx = tid; idx < TILE_K * Dh; idx += 128) {
+            int j = idx / Dh;
+            int d = idx % Dh;
+            int t = t0 + j;
+            if (t < S) {
+                size_t kvOff = ((size_t(b) * S + t) * Hkv + hkv) * Dh + d;
+                sK[j][d] = k[kvOff];
+                sV[j][d] = v[kvOff];
+            } else {
+                sK[j][d] = __float2bfloat16(0.0f);
+                sV[j][d] = __float2bfloat16(0.0f);
+            }
+        }
+        __syncthreads();
+
+        if (validQ) {
+            int jEnd = min(TILE_K, qPos - t0 + 1);
+            for (int j = 0; j < jEnd; ++j) {
+                float dot = 0.0f;
+                #pragma unroll
+                for (int e = 0; e < E; ++e) {
+                    dot += qReg[e] * __bfloat162float(sK[j][lane + 32 * e]);
+                }
+                float score = warpAllReduceSumFwd(dot);
+                float mNew = fmaxf(mMax, score);
+                float expOld = expf(mMax - mNew);
+                float p = expf(score - mNew);
+                lSum = lSum * expOld + p;
+                #pragma unroll
+                for (int e = 0; e < E; ++e) {
+                    acc[e] = acc[e] * expOld + p * __bfloat162float(sV[j][lane + 32 * e]);
+                }
+                mMax = mNew;
+            }
+        }
+        __syncthreads();
+    }
+
+    if (validQ) {
+        float invL = (lSum > 0.0f) ? (1.0f / lSum) : 0.0f;
+        size_t oBase = ((size_t(b) * S + qPos) * Hq + hq) * Dh;
+        #pragma unroll
+        for (int e = 0; e < E; ++e) {
+            out[oBase + (lane + 32 * e)] = __float2bfloat16(acc[e] * invL);
+        }
+        if (lane == 0 && lseOut) {
+            lseOut[(size_t(b) * S + qPos) * Hq + hq] = mMax + logf(fmaxf(lSum, 1e-30f));
+        }
+    }
+}
+
+void kFlashGqaFwdBF16(void *stream,
+                      const uint16_t *q, const uint16_t *k, const uint16_t *v,
+                      uint16_t *out, float *lseOut,
+                      int B, int S, int Hq, int Hkv, int Dh) {
+    if (B * S <= 0) return;
+    dim3 grid((S + 3) / 4, B * Hq);
+    cudaStream_t st = static_cast<cudaStream_t>(stream);
+    if (Dh == 128) {
+        flashGqaFwdKernel<16, 4><<<grid, 128, 0, st>>>(
+            reinterpret_cast<const __nv_bfloat16 *>(q),
+            reinterpret_cast<const __nv_bfloat16 *>(k),
+            reinterpret_cast<const __nv_bfloat16 *>(v),
+            reinterpret_cast<__nv_bfloat16 *>(out),
+            lseOut, B, S, Hq, Hkv);
+    } else if (Dh == 64) {
+        flashGqaFwdKernel<16, 2><<<grid, 128, 0, st>>>(
+            reinterpret_cast<const __nv_bfloat16 *>(q),
+            reinterpret_cast<const __nv_bfloat16 *>(k),
+            reinterpret_cast<const __nv_bfloat16 *>(v),
+            reinterpret_cast<__nv_bfloat16 *>(out),
+            lseOut, B, S, Hq, Hkv);
+    } else {
+        fprintf(stderr, "[braid-cuda] kFlashGqaFwdBF16 unsupported Dh=%d\n", Dh);
+    }
+}
+
+__global__ void torusInjectKernel(const __nv_bfloat16 *__restrict__ hPrev,
+                                  const __nv_bfloat16 *__restrict__ x0,
+                                  const __nv_bfloat16 *__restrict__ betaH,
+                                  const __nv_bfloat16 *__restrict__ betaX,
+                                  const __nv_bfloat16 *__restrict__ bridgeW,
+                                  const float *__restrict__ phaseVecF32,
+                                  __nv_bfloat16 *__restrict__ out,
+                                  int N_rows, int D, float eps) {
+    int row = blockIdx.x;
+    if (row >= N_rows) return;
+    const __nv_bfloat16 *hr = hPrev + size_t(row) * D;
+    const __nv_bfloat16 *xr = x0 + size_t(row) * D;
+    __nv_bfloat16 *orow = out + size_t(row) * D;
+
+    float sqH = 0.0f, sqX = 0.0f;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float hv = __bfloat162float(hr[d]);
+        float xv = __bfloat162float(xr[d]);
+        sqH += hv * hv;
+        sqX += xv * xv;
+    }
+    __shared__ float sm1[8], sm2[8], sm3[8];
+    float rH = rsqrtf(blockReduceSum256(sqH, sm1) / float(D) + eps);
+    float rX = rsqrtf(blockReduceSum256(sqX, sm2) / float(D) + eps);
+
+    float sqM = 0.0f;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float bh = betaH ? __bfloat162float(betaH[d]) : 0.5f;
+        float bx = betaX ? __bfloat162float(betaX[d]) : 0.5f;
+        float mv = bh * (__bfloat162float(hr[d]) * rH) + bx * (__bfloat162float(xr[d]) * rX);
+        sqM += mv * mv;
+    }
+    float rM = rsqrtf(blockReduceSum256(sqM, sm3) / float(D) + eps);
+
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float bh = betaH ? __bfloat162float(betaH[d]) : 0.5f;
+        float bx = betaX ? __bfloat162float(betaX[d]) : 0.5f;
+        float mv = bh * (__bfloat162float(hr[d]) * rH) + bx * (__bfloat162float(xr[d]) * rX);
+        float wv = bridgeW ? __bfloat162float(bridgeW[d]) : 1.0f;
+        float pv = phaseVecF32 ? phaseVecF32[d] : 0.0f;
+        orow[d] = __float2bfloat16(mv * rM * wv + pv);
+    }
+}
+
+void kTorusInjectBF16(void *stream,
+                      const uint16_t *hPrev, const uint16_t *x0,
+                      const uint16_t *betaH, const uint16_t *betaX,
+                      const uint16_t *bridgeW, const float *phaseVecF32,
+                      uint16_t *out, int N_rows, int D, float eps) {
+    if (N_rows <= 0) return;
+    torusInjectKernel<<<N_rows, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(hPrev),
+        reinterpret_cast<const __nv_bfloat16 *>(x0),
+        reinterpret_cast<const __nv_bfloat16 *>(betaH),
+        reinterpret_cast<const __nv_bfloat16 *>(betaX),
+        reinterpret_cast<const __nv_bfloat16 *>(bridgeW),
+        phaseVecF32,
+        reinterpret_cast<__nv_bfloat16 *>(out),
+        N_rows, D, eps);
+}
+
+__global__ void leakyBlendPerChanKernel(const __nv_bfloat16 *__restrict__ hPrev,
+                                        const __nv_bfloat16 *__restrict__ target,
+                                        const float *__restrict__ alphaD,
+                                        __nv_bfloat16 *__restrict__ hOut,
+                                        int N_rows, int D) {
+    size_t idx = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    size_t total = size_t(N_rows) * D;
+    if (idx >= total) return;
+    int d = int(idx % D);
+    float a = alphaD[d];
+    float hp = __bfloat162float(hPrev[idx]);
+    float tg = __bfloat162float(target[idx]);
+    hOut[idx] = __float2bfloat16((1.0f - a) * hp + a * tg);
+}
+
+void kLeakyBlendPerChanBF16(void *stream,
+                            const uint16_t *hPrev, const uint16_t *target,
+                            const float *alphaD_F32, uint16_t *hOut,
+                            int N_rows, int D) {
+    size_t total = size_t(N_rows) * D;
+    if (total == 0) return;
+    leakyBlendPerChanKernel<<<int((total + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(hPrev),
+        reinterpret_cast<const __nv_bfloat16 *>(target),
+        alphaD_F32,
+        reinterpret_cast<__nv_bfloat16 *>(hOut),
+        N_rows, D);
+}
+
+__global__ void crossEntropyChunkFwdBwdKernel(const float *__restrict__ logits,
+                                              const int32_t *__restrict__ targets,
+                                              __nv_bfloat16 *__restrict__ dLogitsBF16,
+                                              float *__restrict__ lossSumOut,
+                                              int N_chunk, int V, float gradScale) {
+    int row = blockIdx.x;
+    if (row >= N_chunk) return;
+    int tgt = targets[row];
+    __nv_bfloat16 *dl = dLogitsBF16 ? (dLogitsBF16 + size_t(row) * V) : nullptr;
+    if (tgt < 0 || tgt >= V) {
+        if (dl) {
+            for (int v = threadIdx.x; v < V; v += blockDim.x) dl[v] = __float2bfloat16(0.0f);
+        }
+        return;
+    }
+
+    const float *lg = logits + size_t(row) * V;
+    float locMax = -1e30f;
+    if ((V & 3) == 0) {
+        const float4 *lg4 = reinterpret_cast<const float4 *>(lg);
+        int V4 = V >> 2;
+        for (int v = threadIdx.x; v < V4; v += blockDim.x) {
+            float4 f = lg4[v];
+            locMax = fmaxf(locMax, fmaxf(fmaxf(f.x, f.y), fmaxf(f.z, f.w)));
+        }
+    } else {
+        for (int v = threadIdx.x; v < V; v += blockDim.x) {
+            locMax = fmaxf(locMax, lg[v]);
+        }
+    }
+    __shared__ float smem[8];
+    int lane = threadIdx.x & 31;
+    int wid = threadIdx.x >> 5;
+    for (int off = 16; off > 0; off >>= 1) locMax = fmaxf(locMax, __shfl_down_sync(0xFFFFFFFFu, locMax, off));
+    if (lane == 0) smem[wid] = locMax;
+    __syncthreads();
+    float mMax = (threadIdx.x < 8) ? smem[lane] : -1e30f;
+    if (wid == 0) {
+        for (int off = 16; off > 0; off >>= 1) mMax = fmaxf(mMax, __shfl_down_sync(0xFFFFFFFFu, mMax, off));
+        if (threadIdx.x == 0) smem[0] = mMax;
+    }
+    __syncthreads();
+    mMax = smem[0];
+    __syncthreads();
+
+    float locSum = 0.0f;
+    if ((V & 3) == 0) {
+        const float4 *lg4 = reinterpret_cast<const float4 *>(lg);
+        int V4 = V >> 2;
+        for (int v = threadIdx.x; v < V4; v += blockDim.x) {
+            float4 f = lg4[v];
+            locSum += expf(f.x - mMax) + expf(f.y - mMax) + expf(f.z - mMax) + expf(f.w - mMax);
+        }
+    } else {
+        for (int v = threadIdx.x; v < V; v += blockDim.x) {
+            locSum += expf(lg[v] - mMax);
+        }
+    }
+    float sumExp = blockReduceSum256(locSum, smem);
+    float invSum = 1.0f / sumExp;
+
+    if (threadIdx.x == 0 && lossSumOut) {
+        float loss = -(lg[tgt] - mMax - logf(sumExp));
+        atomicAdd(lossSumOut, loss);
+    }
+    if (dl) {
+        if ((V & 3) == 0) {
+            const float4 *lg4 = reinterpret_cast<const float4 *>(lg);
+            int V4 = V >> 2;
+            for (int v = threadIdx.x; v < V4; v += blockDim.x) {
+                float4 f = lg4[v];
+                int base = v << 2;
+                float p0 = expf(f.x - mMax) * invSum;
+                float p1 = expf(f.y - mMax) * invSum;
+                float p2 = expf(f.z - mMax) * invSum;
+                float p3 = expf(f.w - mMax) * invSum;
+                dl[base + 0] = __float2bfloat16(((base + 0 == tgt) ? (p0 - 1.0f) : p0) * gradScale);
+                dl[base + 1] = __float2bfloat16(((base + 1 == tgt) ? (p1 - 1.0f) : p1) * gradScale);
+                dl[base + 2] = __float2bfloat16(((base + 2 == tgt) ? (p2 - 1.0f) : p2) * gradScale);
+                dl[base + 3] = __float2bfloat16(((base + 3 == tgt) ? (p3 - 1.0f) : p3) * gradScale);
+            }
+        } else {
+            for (int v = threadIdx.x; v < V; v += blockDim.x) {
+                float p = expf(lg[v] - mMax) * invSum;
+                float g = (v == tgt ? (p - 1.0f) : p) * gradScale;
+                dl[v] = __float2bfloat16(g);
+            }
+        }
+    }
+}
+
+void kCrossEntropyChunkFwdBwd(void *stream, const float *logits, const int32_t *targets,
+                              uint16_t *dLogitsBF16, float *lossSumOut,
+                              int N_chunk, int V, float gradScale) {
+    if (N_chunk <= 0) return;
+    crossEntropyChunkFwdBwdKernel<<<N_chunk, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        logits, targets, reinterpret_cast<__nv_bfloat16 *>(dLogitsBF16),
+        lossSumOut, N_chunk, V, gradScale);
+}
+
+// GPU-side Toroid v2 phase/gate preparation (zero host sync!)
+__global__ void natPhasePrepKernel(const float *__restrict__ gateBaseF32,
+                                   const float *__restrict__ gatePhaseF32,
+                                   const __nv_bfloat16 *__restrict__ phaseProjBF16,
+                                   float *__restrict__ alphaOutF32,
+                                   float *__restrict__ sigOutF32,
+                                   float *__restrict__ phaseVecOutF32,
+                                   int D, int phaseDim, float dt, float tPhase) {
+    int d = blockIdx.x * blockDim.x + threadIdx.x;
+    if (d >= D) return;
+    const float kPi = 3.14159265358979323846f;
+    float logit = gateBaseF32[d];
+    float pv = 0.0f;
+    const float *gRow = gatePhaseF32 + size_t(d) * phaseDim;
+    const __nv_bfloat16 *pRow = phaseProjBF16 + size_t(d) * phaseDim;
+    int halfP = phaseDim >> 1;
+    for (int m = 0; m < halfP; ++m) {
+        float ang = kPi * float(m + 1) * tPhase;
+        float s, c;
+        sincosf(ang, &s, &c);
+        logit += gRow[2 * m] * s + gRow[2 * m + 1] * c;
+        pv    += __bfloat162float(pRow[2 * m]) * s + __bfloat162float(pRow[2 * m + 1]) * c;
+    }
+    float sig = 1.0f / (1.0f + expf(-logit));
+    if (sigOutF32) sigOutF32[d] = sig;
+    alphaOutF32[d] = dt * sig;
+    phaseVecOutF32[d] = pv;
+}
+
+void kNatPhasePrepF32(void *stream,
+                      const float *gateBaseF32, const float *gatePhaseF32,
+                      const uint16_t *phaseProjBF16,
+                      float *alphaOutF32, float *sigOutF32, float *phaseVecOutF32,
+                      int D, int phaseDim, float dt, float tPhase) {
+    if (D <= 0) return;
+    int blocks = (D + 255) / 256;
+    natPhasePrepKernel<<<blocks, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        gateBaseF32, gatePhaseF32,
+        reinterpret_cast<const __nv_bfloat16 *>(phaseProjBF16),
+        alphaOutF32, sigOutF32, phaseVecOutF32, D, phaseDim, dt, tPhase);
+}
+
+// ── Phase-2 Nine Greek Muses Toroid Choir Forward Kernels ─────────────────────
+
+__global__ void museLinkMixKernel(const __nv_bfloat16 *__restrict__ M,
+                                  const float *__restrict__ jSym,
+                                  const float *__restrict__ jAsym,
+                                  const float *__restrict__ hearMask,
+                                  const float *__restrict__ gateU,
+                                  __nv_bfloat16 *__restrict__ C,
+                                  int B_ep, int K, int S, int R) {
+    // 1 block per (b, s, k); threads cover R <= 256
+    int idx = blockIdx.x;
+    int k = idx % K;
+    int bs = idx / K;
+    int s = bs % S;
+    int b = bs / S;
+    if (b >= B_ep) return;
+
+    const __nv_bfloat16 *mSelf = M + ((size_t(b) * K + k) * S + s) * R;
+    const float *uRow = gateU + size_t(k) * R;
+
+    float locDot = 0.0f;
+    for (int r = threadIdx.x; r < R; r += blockDim.x) {
+        locDot += __bfloat162float(mSelf[r]) * uRow[r];
+    }
+    __shared__ float sm[8];
+    float dot = blockReduceSum256(locDot, sm);
+    float gamma = 1.0f / (1.0f + expf(-dot));
+
+    __nv_bfloat16 *cOut = C + ((size_t(b) * K + k) * S + s) * R;
+    for (int r = threadIdx.x; r < R; r += blockDim.x) {
+        float acc = 0.0f;
+        for (int j = 0; j < K; ++j) {
+            if (j == k) continue;
+            float js = 0.5f * (jSym[k * K + j] + jSym[j * K + k]);
+            float ja = 0.5f * (jAsym[k * K + j] - jAsym[j * K + k]);
+            float hm = hearMask ? hearMask[k * K + j] : 1.0f;
+            float w = hm * tanhf(js + ja);
+            const __nv_bfloat16 *mJ = M + ((size_t(b) * K + j) * S + s) * R;
+            acc += w * __bfloat162float(mJ[r]);
+        }
+        cOut[r] = __float2bfloat16(gamma * acc);
+    }
+}
+
+void kMuseLinkMixBF16(void *stream,
+                      const uint16_t *M, const float *jSym, const float *jAsym,
+                      const float *hearMask, const float *gateU,
+                      uint16_t *C, int B_ep, int K, int S, int R) {
+    int total = B_ep * S * K;
+    if (total <= 0 || R <= 0) return;
+    museLinkMixKernel<<<total, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(M), jSym, jAsym, hearMask, gateU,
+        reinterpret_cast<__nv_bfloat16 *>(C), B_ep, K, S, R);
+}
+
+__global__ void museMergeFwdKernel(const __nv_bfloat16 *__restrict__ hIn,
+                                   const float *__restrict__ gateW,
+                                   const float *__restrict__ presentMask,
+                                   __nv_bfloat16 *__restrict__ hOut,
+                                   float *__restrict__ wOut,
+                                   int B_ep, int K, int S, int D,
+                                   int soloMuse, float temp, float eps) {
+    // 1 block per (b, s); 256 threads reduce over D for each k in 0..K-1 (K <= 32)
+    int bs = blockIdx.x;
+    int s = bs % S;
+    int b = bs / S;
+    if (b >= B_ep) return;
+
+    __shared__ float sm[8];
+    __shared__ float sLogits[32];
+    __shared__ float sWeights[32];
+
+    float invSqrtD = rsqrtf(float(D));
+    for (int k = 0; k < K; ++k) {
+        const __nv_bfloat16 *hk = hIn + ((size_t(b) * K + k) * S + s) * D;
+        const float *gk = gateW + size_t(k) * D;
+        float locSq = 0.0f, locDot = 0.0f;
+        for (int d = threadIdx.x; d < D; d += blockDim.x) {
+            float v = __bfloat162float(hk[d]);
+            locSq += v * v;
+            locDot += v * gk[d];
+        }
+        float sumSq = blockReduceSum256(locSq, sm);
+        float sumDot = blockReduceSum256(locDot, sm);
+        if (threadIdx.x == 0) {
+            float invRms = rsqrtf(sumSq / float(D) + eps);
+            sLogits[k] = (sumDot * invRms * invSqrtD) / fmaxf(1e-4f, temp);
+        }
+        __syncthreads();
+    }
+
+    if (threadIdx.x == 0) {
+        if (soloMuse >= 0 && soloMuse < K) {
+            for (int k = 0; k < K; ++k) sWeights[k] = (k == soloMuse) ? 1.0f : 0.0f;
+        } else {
+            float mx = -1e30f;
+            for (int k = 0; k < K; ++k) {
+                if (!presentMask || presentMask[k] > 0.5f) mx = fmaxf(mx, sLogits[k]);
+            }
+            float denom = 0.0f;
+            for (int k = 0; k < K; ++k) {
+                float e = (!presentMask || presentMask[k] > 0.5f) ? expf(sLogits[k] - mx) : 0.0f;
+                sWeights[k] = e;
+                denom += e;
+            }
+            float invD = (denom > 0.0f) ? (1.0f / denom) : (1.0f / float(K));
+            for (int k = 0; k < K; ++k) sWeights[k] *= invD;
+        }
+        if (wOut) {
+            float *wo = wOut + size_t(bs) * K;
+            for (int k = 0; k < K; ++k) wo[k] = sWeights[k];
+        }
+    }
+    __syncthreads();
+
+    __nv_bfloat16 *ho = hOut + size_t(bs) * D;
+    for (int d = threadIdx.x; d < D; d += blockDim.x) {
+        float acc = 0.0f;
+        for (int k = 0; k < K; ++k) {
+            float w = sWeights[k];
+            if (w != 0.0f) {
+                const __nv_bfloat16 *hk = hIn + ((size_t(b) * K + k) * S + s) * D;
+                acc += w * __bfloat162float(hk[d]);
+            }
+        }
+        ho[d] = __float2bfloat16(acc);
+    }
+}
+
+void kMuseMergeFwdBF16(void *stream,
+                       const uint16_t *hIn, const float *gateW, const float *presentMask,
+                       uint16_t *hOut, float *wOut,
+                       int B_ep, int K, int S, int D, int soloMuse, float temp, float eps) {
+    int total = B_ep * S;
+    if (total <= 0 || K <= 0 || K > 32) return;
+    museMergeFwdKernel<<<total, 256, 0, static_cast<cudaStream_t>(stream)>>>(
+        reinterpret_cast<const __nv_bfloat16 *>(hIn), gateW, presentMask,
+        reinterpret_cast<__nv_bfloat16 *>(hOut), wOut,
+        B_ep, K, S, D, soloMuse, temp, eps);
 }
 
 } // namespace braid

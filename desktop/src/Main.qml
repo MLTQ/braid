@@ -25,7 +25,7 @@ ApplicationWindow {
     readonly property color panelBorder: "#1f2636"
     readonly property color textPrimary: "#e5e7eb"
     readonly property color textMuted: "#7b8599"
-    readonly property var selfColors: ["#38bdf8", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171"]
+    readonly property var selfColors: ["#38bdf8", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171", "#e879f9"]
 
     function selfColor(idx) {
         return selfColors[idx % selfColors.length]

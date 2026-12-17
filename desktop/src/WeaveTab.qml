@@ -6,7 +6,7 @@ import QtQuick.Layouts
 Item {
     id: root
     property string accent: "#a78bfa"
-    property var selfColors: ["#38bdf8", "#f472b6", "#fbbf24", "#34d399", "#a78bfa"]
+    property var selfColors: ["#38bdf8", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171", "#e879f9"]
     property int hoveredTokIdx: -1
 
     readonly property color panelBg: "#111622"

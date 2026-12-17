@@ -14,15 +14,16 @@
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 
-const QColor kSelfColors[8] = {
-    QColor("#38bdf8"), // S0 cyan
-    QColor("#f472b6"), // S1 pink
-    QColor("#fbbf24"), // S2 amber
-    QColor("#34d399"), // S3 emerald
-    QColor("#a78bfa"), // S4 violet
-    QColor("#fb923c"), // S5 orange
-    QColor("#2dd4bf"), // S6 teal
-    QColor("#f87171"), // S7 coral
+const QColor kSelfColors[9] = {
+    QColor("#38bdf8"), // S0 cyan (Calliope)
+    QColor("#f472b6"), // S1 pink (Clio)
+    QColor("#fbbf24"), // S2 amber (Urania)
+    QColor("#34d399"), // S3 emerald (Polyhymnia)
+    QColor("#a78bfa"), // S4 violet (Erato)
+    QColor("#fb923c"), // S5 orange (Thalia)
+    QColor("#2dd4bf"), // S6 teal (Melpomene)
+    QColor("#f87171"), // S7 coral (Euterpe)
+    QColor("#e879f9"), // S8 orchid (Terpsichore)
 };
 
 struct Vec3 {
@@ -344,7 +345,7 @@ void StrandLensCanvas::paintSurprisalSphere(QPainter *p) {
             continue;
         const QVariantMap sm = strands[k].toMap();
         addTrajectory(sm.value("coords").toList(), sm.value("surprisal").toList(),
-                      kSelfColors[k % 8], k, 1.9, sm.value("name").toString());
+                      kSelfColors[k % 9], k, 1.9, sm.value("name").toString());
     }
     if (m_showWhole && !whole.isEmpty()) {
         addTrajectory(whole.value("coords").toList(), whole.value("surprisal").toList(),
@@ -475,7 +476,7 @@ void StrandLensCanvas::paintSurprisalWave(QPainter *p) {
 
     for (int k = 0; k < K; ++k) {
         if (!isStrandVisible(k)) continue;
-        QColor c = kSelfColors[k % 8];
+        QColor c = kSelfColors[k % 9];
         c.setAlpha(205);
         drawCurve(strands[k].toMap().value("surprisal").toList(), c, 1.5);
     }
@@ -487,7 +488,7 @@ void StrandLensCanvas::paintSurprisalWave(QPainter *p) {
     const double segW = pw / std::max(1, S);
     for (int t = 0; t < std::min(S, int(leads.size())); ++t) {
         const int ld = leads[t].toInt();
-        p->fillRect(QRectF(padL + t * segW, H - padB + 6, std::max(1.5, segW - 0.5), 7), kSelfColors[ld % 8]);
+        p->fillRect(QRectF(padL + t * segW, H - padB + 6, std::max(1.5, segW - 0.5), 7), kSelfColors[ld % 9]);
     }
     p->setPen(QColor("#64748b"));
     p->drawText(4, int(H) - 10, "L30");
@@ -589,7 +590,7 @@ void StrandLensCanvas::paintDepthRibbon(QPainter *p) {
             if (i == 0) path.moveTo(x, y);
             else path.lineTo(x, y);
         }
-        const QColor col = kSelfColors[k % 8];
+        const QColor col = kSelfColors[k % 9];
         p->setPen(QPen(col, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p->setBrush(Qt::NoBrush);
         p->drawPath(path);
@@ -633,7 +634,7 @@ void StrandLensCanvas::paintCohesionMatrix(QPainter *p) {
         const double cw = gw / N, ch = gh / N;
 
         for (int i = 0; i < N; ++i) {
-            const QColor lc = (i == N - 1) ? QColor("#f8fafc") : kSelfColors[i % 8];
+            const QColor lc = (i == N - 1) ? QColor("#f8fafc") : kSelfColors[i % 9];
             const QString shortL = labels[i].toString().left(5);
             p->setPen(lc);
             p->drawText(QRectF(gx + i * cw, gy - 14, cw, 13), Qt::AlignCenter, shortL);

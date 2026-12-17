@@ -6,7 +6,7 @@ import QtQuick.Layouts
 Item {
     id: root
     property string accent: "#a78bfa"
-    property var selfColors: ["#38bdf8", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171"]
+    property var selfColors: ["#38bdf8", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c", "#2dd4bf", "#f87171", "#e879f9"]
 
     readonly property color panelBg: "#111622"
     readonly property color panelBorder: "#1f2636"
@@ -23,8 +23,8 @@ Item {
     property double lrVal: 0.0003
     property string sceneScriptText: ""
     property string torusMode: "strand"       // "strand" (multi-filament) | "torus" (pinched)
-    property int torusPasses: 8
-    property int torusSteps: 100
+    property int torusPasses: 4
+    property int torusSteps: 120
     property string torusCorpusPaths: ""
     property string torusCorpusText: ""
 
@@ -97,8 +97,10 @@ Item {
                 passes: root.torusPasses,
                 steps: root.torusSteps,
                 seq_len: Math.min(root.seqLen, 256),
-                lr: 0.0008,
-                gate_lr: 0.005,
+                lr: 0.0004,
+                gate_lr: 0.004,
+                grad_accum: 2,
+                multiself_mix: 0.25,
                 corpus_paths: root.torusCorpusPaths,
                 corpus_text: root.torusCorpusText
             })

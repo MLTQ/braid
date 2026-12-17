@@ -10,7 +10,7 @@ INCLUDEPATH += src src/engine /usr/include/poppler/cpp
 # Native CUDA kernel compilation (sm_75 Turing + sm_89 Ada Lovelace; extend archs as needed)
 CUDA_DIR = /opt/cuda
 NVCC = $$CUDA_DIR/bin/nvcc
-CUDA_SOURCES += src/engine/kernels.cu
+CUDA_SOURCES += src/engine/kernels.cu src/engine/kernels_bwd.cu
 
 cuda.input = CUDA_SOURCES
 cuda.output = ${QMAKE_FILE_BASE}_cuda.o
@@ -45,6 +45,8 @@ SOURCES += \
     src/engine/braid_analysis.cpp \
     src/engine/braid_trainer.cpp \
     src/engine/braid_torus.cpp \
+    src/engine/braid_pretrain.cpp \
+    src/engine/braid_muses.cpp \
     src/engine/http_api.cpp
 
 RESOURCES += src/resources.qrc

@@ -1,0 +1,1144 @@
+{
+  "max_depth": 38,
+  "waves": [
+    {
+      "depth": 0,
+      "count": 150,
+      "tiers": {
+        "elementary": 127,
+        "middle_school": 23
+      },
+      "subjects": {
+        "Art & Design": 4,
+        "Mathematics": 20,
+        "Science": 50,
+        "English": 16,
+        "History": 13,
+        "Performing Arts": 4,
+        "Geography": 12,
+        "Learning to Learn": 5,
+        "Personal & Social Development": 16,
+        "Life Skills": 5,
+        "Fran\u00e7ais": 4,
+        "Computing": 1
+      },
+      "liberal_arts": {
+        "art5_harmonics": 11,
+        "art4_geometry": 19,
+        "art6_cosmology": 38,
+        "art0_grammar": 9,
+        "art2_rhetoric": 57,
+        "art1_logic": 6,
+        "art3_arithmetic": 10
+      },
+      "top_hub_examples": [
+        "One-to-one counting",
+        "Pencil grip and lowercase letter formation",
+        "Listening and responding",
+        "Measurable Attributes of Objects",
+        "Positional Language",
+        "Listening to Texts Read Aloud"
+      ]
+    },
+    {
+      "depth": 1,
+      "count": 118,
+      "tiers": {
+        "elementary": 114,
+        "middle_school": 4
+      },
+      "subjects": {
+        "Mathematics": 11,
+        "Science": 54,
+        "English": 29,
+        "History": 6,
+        "Learning to Learn": 3,
+        "Personal & Social Development": 8,
+        "Life Skills": 3,
+        "Computing": 3,
+        "Geography": 1
+      },
+      "liberal_arts": {
+        "art4_geometry": 13,
+        "art6_cosmology": 46,
+        "art0_grammar": 23,
+        "art2_rhetoric": 24,
+        "art1_logic": 6,
+        "art3_arithmetic": 4,
+        "art5_harmonics": 2
+      },
+      "top_hub_examples": [
+        "How Many in Total?",
+        "Writing digits 0-9",
+        "Rote counting to 100",
+        "Comparing Lengths & Heights",
+        "Comparing Capacity",
+        "Measuring mass and weight (age 4+)"
+      ]
+    },
+    {
+      "depth": 2,
+      "count": 152,
+      "tiers": {
+        "elementary": 144,
+        "middle_school": 8
+      },
+      "subjects": {
+        "History": 12,
+        "Science": 65,
+        "English": 33,
+        "Personal & Social Development": 13,
+        "Mathematics": 19,
+        "Learning to Learn": 2,
+        "Life Skills": 4,
+        "Computing": 3,
+        "Geography": 1
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 38,
+        "art6_cosmology": 50,
+        "art0_grammar": 25,
+        "art4_geometry": 19,
+        "art1_logic": 5,
+        "art3_arithmetic": 8,
+        "art5_harmonics": 7
+      },
+      "top_hub_examples": [
+        "Subtraction as taking away or separating",
+        "Reading and writing numbers to 20",
+        "Addition as combining or putting together two",
+        "Counting in 2s",
+        "Counting objects to 20",
+        "Measuring length"
+      ]
+    },
+    {
+      "depth": 3,
+      "count": 144,
+      "tiers": {
+        "elementary": 132,
+        "middle_school": 12
+      },
+      "subjects": {
+        "History": 10,
+        "Science": 56,
+        "English": 36,
+        "Personal & Social Development": 11,
+        "Mathematics": 25,
+        "Learning to Learn": 2,
+        "Life Skills": 1,
+        "Computing": 3
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 33,
+        "art6_cosmology": 46,
+        "art4_geometry": 15,
+        "art0_grammar": 25,
+        "art1_logic": 5,
+        "art3_arithmetic": 17,
+        "art5_harmonics": 3
+      },
+      "top_hub_examples": [
+        "Division as equal sharing",
+        "Comparing groups: more or fewer",
+        "The teen numbers",
+        "Reading +, \u2212, and = symbols",
+        "Multiplication as repeated addition",
+        "Measuring length and height (age 5+)"
+      ]
+    },
+    {
+      "depth": 4,
+      "count": 158,
+      "tiers": {
+        "elementary": 134,
+        "middle_school": 24
+      },
+      "subjects": {
+        "Science": 56,
+        "English": 47,
+        "History": 7,
+        "Personal & Social Development": 11,
+        "Mathematics": 26,
+        "Learning to Learn": 2,
+        "Life Skills": 4,
+        "Computing": 5
+      },
+      "liberal_arts": {
+        "art6_cosmology": 47,
+        "art0_grammar": 38,
+        "art2_rhetoric": 31,
+        "art4_geometry": 13,
+        "art1_logic": 7,
+        "art3_arithmetic": 19,
+        "art5_harmonics": 3
+      },
+      "top_hub_examples": [
+        "What Is a Half?",
+        "A Ten Is Ten Ones",
+        "Sorting Data into Categories",
+        "Choosing measurement units",
+        "Arrays for multiplication",
+        "Times tables"
+      ]
+    },
+    {
+      "depth": 5,
+      "count": 137,
+      "tiers": {
+        "middle_school": 24,
+        "elementary": 113
+      },
+      "subjects": {
+        "Science": 52,
+        "English": 32,
+        "History": 10,
+        "Personal & Social Development": 9,
+        "Mathematics": 25,
+        "Life Skills": 5,
+        "Computing": 4
+      },
+      "liberal_arts": {
+        "art6_cosmology": 43,
+        "art0_grammar": 26,
+        "art2_rhetoric": 30,
+        "art4_geometry": 13,
+        "art3_arithmetic": 19,
+        "art1_logic": 4,
+        "art5_harmonics": 2
+      },
+      "top_hub_examples": [
+        "The two digits of a two-digit number",
+        "Turns & Directions",
+        "Pictograms and tally charts",
+        "Measuring length (age 7+)",
+        "Finding halves and quarters (age 5+)",
+        "What Multiplication Means"
+      ]
+    },
+    {
+      "depth": 6,
+      "count": 122,
+      "tiers": {
+        "middle_school": 30,
+        "elementary": 92
+      },
+      "subjects": {
+        "Science": 42,
+        "English": 19,
+        "History": 13,
+        "Personal & Social Development": 8,
+        "Mathematics": 31,
+        "Life Skills": 5,
+        "Computing": 4
+      },
+      "liberal_arts": {
+        "art6_cosmology": 35,
+        "art0_grammar": 14,
+        "art2_rhetoric": 31,
+        "art4_geometry": 16,
+        "art3_arithmetic": 22,
+        "art1_logic": 4
+      },
+      "top_hub_examples": [
+        "A Hundred Is Ten Tens",
+        "Position, direction, and movement",
+        "Decomposing a shape into more equal shares",
+        "Division as Unknown Factor",
+        "Area (age 8+)",
+        "Properties of Operations"
+      ]
+    },
+    {
+      "depth": 7,
+      "count": 104,
+      "tiers": {
+        "middle_school": 38,
+        "elementary": 66
+      },
+      "subjects": {
+        "Science": 33,
+        "English": 21,
+        "History": 9,
+        "Personal & Social Development": 8,
+        "Mathematics": 24,
+        "Computing": 3,
+        "Life Skills": 4,
+        "Learning to Learn": 1,
+        "Geography": 1
+      },
+      "liberal_arts": {
+        "art6_cosmology": 29,
+        "art0_grammar": 17,
+        "art2_rhetoric": 26,
+        "art4_geometry": 12,
+        "art1_logic": 4,
+        "art3_arithmetic": 16
+      },
+      "top_hub_examples": [
+        "The three digits of a three-digit number",
+        "Halves, quarters and eighths",
+        "Partitioning shapes into equal shares",
+        "All times tables to 12\u00d712",
+        "Area of rectangles by multiplication",
+        "Finding places on a plan"
+      ]
+    },
+    {
+      "depth": 8,
+      "count": 91,
+      "tiers": {
+        "elementary": 67,
+        "middle_school": 24
+      },
+      "subjects": {
+        "Science": 19,
+        "English": 25,
+        "Personal & Social Development": 4,
+        "Mathematics": 26,
+        "Computing": 4,
+        "Life Skills": 6,
+        "Learning to Learn": 2,
+        "Geography": 1,
+        "History": 4
+      },
+      "liberal_arts": {
+        "art6_cosmology": 19,
+        "art0_grammar": 19,
+        "art2_rhetoric": 21,
+        "art4_geometry": 6,
+        "art1_logic": 6,
+        "art3_arithmetic": 20
+      },
+      "top_hub_examples": [
+        "Fractions of amounts",
+        "Ordering Numbers to 1000",
+        "Written Multiplication & Division",
+        "Area and the distributive property",
+        "Short division with remainders",
+        "Fluent adding and subtracting within 100"
+      ]
+    },
+    {
+      "depth": 9,
+      "count": 86,
+      "tiers": {
+        "middle_school": 15,
+        "elementary": 71
+      },
+      "subjects": {
+        "Science": 13,
+        "English": 19,
+        "Personal & Social Development": 6,
+        "Life Skills": 5,
+        "Mathematics": 31,
+        "History": 7,
+        "Geography": 2,
+        "Computing": 3
+      },
+      "liberal_arts": {
+        "art6_cosmology": 12,
+        "art0_grammar": 12,
+        "art2_rhetoric": 27,
+        "art4_geometry": 10,
+        "art3_arithmetic": 22,
+        "art1_logic": 3
+      },
+      "top_hub_examples": [
+        "Fractions of a whole",
+        "Tenths",
+        "Written Multiplication",
+        "Place Value \u00d7 10 Pattern",
+        "Factors, multiples, and primes",
+        "Calculating with measurements"
+      ]
+    },
+    {
+      "depth": 10,
+      "count": 83,
+      "tiers": {
+        "middle_school": 26,
+        "elementary": 57
+      },
+      "subjects": {
+        "Science": 12,
+        "English": 17,
+        "History": 5,
+        "Life Skills": 3,
+        "Mathematics": 31,
+        "Personal & Social Development": 6,
+        "Geography": 3,
+        "Computing": 6
+      },
+      "liberal_arts": {
+        "art6_cosmology": 12,
+        "art2_rhetoric": 22,
+        "art0_grammar": 12,
+        "art4_geometry": 11,
+        "art3_arithmetic": 20,
+        "art1_logic": 6
+      },
+      "top_hub_examples": [
+        "Fractions on a number line",
+        "Long multiplication",
+        "Hundredths",
+        "Fractions as sums of unit fractions",
+        "Multiply & Add Problems",
+        "Degrees and turns"
+      ]
+    },
+    {
+      "depth": 11,
+      "count": 74,
+      "tiers": {
+        "middle_school": 24,
+        "elementary": 50
+      },
+      "subjects": {
+        "English": 12,
+        "History": 10,
+        "Mathematics": 28,
+        "Personal & Social Development": 4,
+        "Science": 12,
+        "Geography": 3,
+        "Computing": 5
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 19,
+        "art0_grammar": 10,
+        "art3_arithmetic": 22,
+        "art4_geometry": 6,
+        "art6_cosmology": 12,
+        "art1_logic": 5
+      },
+      "top_hub_examples": [
+        "Equivalent fractions on a number line",
+        "Long multiplication (age 10+)",
+        "Multiplying fractions",
+        "Multi-step four-operation word problems (with remainders)",
+        "Straight, reflex and revolution angles",
+        "Simple Fraction Sums"
+      ]
+    },
+    {
+      "depth": 12,
+      "count": 63,
+      "tiers": {
+        "middle_school": 32,
+        "elementary": 30,
+        "high_school": 1
+      },
+      "subjects": {
+        "English": 12,
+        "History": 4,
+        "Mathematics": 28,
+        "Personal & Social Development": 4,
+        "Science": 7,
+        "Life Skills": 1,
+        "Computing": 4,
+        "Geography": 3
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 13,
+        "art0_grammar": 10,
+        "art1_logic": 5,
+        "art4_geometry": 5,
+        "art3_arithmetic": 23,
+        "art6_cosmology": 7
+      },
+      "top_hub_examples": [
+        "Equivalent fractions (age 9+)",
+        "Dividing by two-digit numbers",
+        "Brackets in Expressions",
+        "Adding Fractions (Same Denominator)",
+        "Measuring angles",
+        "Regular and irregular polygons"
+      ]
+    },
+    {
+      "depth": 13,
+      "count": 47,
+      "tiers": {
+        "middle_school": 24,
+        "elementary": 22,
+        "high_school": 1
+      },
+      "subjects": {
+        "English": 6,
+        "History": 3,
+        "Personal & Social Development": 3,
+        "Computing": 2,
+        "Mathematics": 21,
+        "Life Skills": 1,
+        "Learning to Learn": 1,
+        "Geography": 1,
+        "Science": 9
+      },
+      "liberal_arts": {
+        "art0_grammar": 4,
+        "art2_rhetoric": 10,
+        "art1_logic": 3,
+        "art4_geometry": 6,
+        "art3_arithmetic": 15,
+        "art6_cosmology": 8,
+        "art5_harmonics": 1
+      },
+      "top_hub_examples": [
+        "Converting tenths to hundredths",
+        "Simplifying Fractions",
+        "Order of operations",
+        "Writing Number Sentences",
+        "Fractions of a whole (age 10+)",
+        "Fraction Addition Concepts"
+      ]
+    },
+    {
+      "depth": 14,
+      "count": 45,
+      "tiers": {
+        "middle_school": 22,
+        "elementary": 23
+      },
+      "subjects": {
+        "English": 3,
+        "History": 3,
+        "Mathematics": 18,
+        "Personal & Social Development": 2,
+        "Science": 15,
+        "Learning to Learn": 1,
+        "Geography": 3
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 11,
+        "art3_arithmetic": 12,
+        "art6_cosmology": 13,
+        "art1_logic": 1,
+        "art4_geometry": 6,
+        "art5_harmonics": 2
+      },
+      "top_hub_examples": [
+        "Decimal equivalents of tenths and hundredths",
+        "Using Simple Formulae",
+        "Writing Algebraic Equations",
+        "Multiplying fractions (age 10+)",
+        "Adding fractions (different denominators)",
+        "Multi-step problems: choosing operations"
+      ]
+    },
+    {
+      "depth": 15,
+      "count": 55,
+      "tiers": {
+        "middle_school": 28,
+        "high_school": 1,
+        "elementary": 26
+      },
+      "subjects": {
+        "History": 2,
+        "English": 2,
+        "Personal & Social Development": 4,
+        "Mathematics": 28,
+        "Learning to Learn": 1,
+        "Science": 16,
+        "Geography": 2
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 10,
+        "art3_arithmetic": 22,
+        "art1_logic": 1,
+        "art6_cosmology": 14,
+        "art4_geometry": 6,
+        "art5_harmonics": 2
+      },
+      "top_hub_examples": [
+        "Thousandths and their decimal equivalents",
+        "Algebraic Notation",
+        "Adding Fractions (Unlike Denominators)",
+        "Using inverse operations",
+        "Area of Triangles & Parallelograms",
+        "Comparing decimals with matching precision (up to two places)"
+      ]
+    },
+    {
+      "depth": 16,
+      "count": 43,
+      "tiers": {
+        "middle_school": 25,
+        "elementary": 18
+      },
+      "subjects": {
+        "Personal & Social Development": 2,
+        "Mathematics": 24,
+        "Science": 14,
+        "Life Skills": 1,
+        "Geography": 1,
+        "Computing": 1
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 4,
+        "art3_arithmetic": 19,
+        "art4_geometry": 5,
+        "art6_cosmology": 14,
+        "art1_logic": 1
+      },
+      "top_hub_examples": [
+        "Place Value \u00d7 10 and \u00f7 10",
+        "Substituting into Formulae",
+        "Expressions & Equations Vocabulary",
+        "Angle sums in triangles and polygons",
+        "Comparing Decimals",
+        "Area and volume formulae"
+      ]
+    },
+    {
+      "depth": 17,
+      "count": 28,
+      "tiers": {
+        "middle_school": 21,
+        "elementary": 7
+      },
+      "subjects": {
+        "History": 1,
+        "Mathematics": 16,
+        "Science": 10,
+        "Computing": 1
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 1,
+        "art3_arithmetic": 14,
+        "art4_geometry": 3,
+        "art6_cosmology": 9,
+        "art1_logic": 1
+      },
+      "top_hub_examples": [
+        "Collecting Like Terms",
+        "Reading and writing numbers to 10,000,000",
+        "Reading, writing and comparing decimals to thousandths",
+        "Circles: Circumference & Area",
+        "Four operations with positive and negative fractions & mixed numbers",
+        "Decimals and fractions (age 10+)"
+      ]
+    },
+    {
+      "depth": 18,
+      "count": 25,
+      "tiers": {
+        "middle_school": 19,
+        "high_school": 1,
+        "elementary": 5
+      },
+      "subjects": {
+        "History": 2,
+        "Personal & Social Development": 1,
+        "Mathematics": 11,
+        "Science": 11
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 3,
+        "art3_arithmetic": 11,
+        "art6_cosmology": 8,
+        "art4_geometry": 3
+      },
+      "top_hub_examples": [
+        "Expanding Single Brackets",
+        "Ordering and comparing signed integers, decimals and fractions",
+        "Rational Exponents & Radicals",
+        "Multiplying and dividing by 10, 100 and 1,000",
+        "One Quantity as a Fraction",
+        "Adding and subtracting decimals"
+      ]
+    },
+    {
+      "depth": 19,
+      "count": 22,
+      "tiers": {
+        "middle_school": 20,
+        "elementary": 2
+      },
+      "subjects": {
+        "History": 1,
+        "Personal & Social Development": 1,
+        "Mathematics": 16,
+        "Science": 4
+      },
+      "liberal_arts": {
+        "art2_rhetoric": 2,
+        "art3_arithmetic": 14,
+        "art4_geometry": 3,
+        "art6_cosmology": 3
+      },
+      "top_hub_examples": [
+        "Solving Linear Equations",
+        "Coordinates in All Four Quadrants",
+        "Factorising Expressions",
+        "Division with Decimals",
+        "The 0-to-1 Probability Scale",
+        "Multiplying decimals by whole numbers"
+      ]
+    },
+    {
+      "depth": 20,
+      "count": 20,
+      "tiers": {
+        "middle_school": 19,
+        "elementary": 1
+      },
+      "subjects": {
+        "Mathematics": 16,
+        "Computing": 1,
+        "Science": 3
+      },
+      "liberal_arts": {
+        "art3_arithmetic": 11,
+        "art4_geometry": 5,
+        "art1_logic": 1,
+        "art6_cosmology": 3
+      },
+      "top_hub_examples": [
+        "Simple formulae",
+        "Linear Function Graphs",
+        "Translating and reflecting shapes",
+        "Calculating the Mean",
+        "Calculating Simple Probability",
+        "Calculating Percentages"
+      ]
+    },
+    {
+      "depth": 21,
+      "count": 21,
+      "tiers": {
+        "middle_school": 20,
+        "high_school": 1
+      },
+      "subjects": {
+        "Mathematics": 16,
+        "Computing": 1,
+        "Science": 4
+      },
+      "liberal_arts": {
+        "art4_geometry": 6,
+        "art3_arithmetic": 13,
+        "art6_cosmology": 2
+      },
+      "top_hub_examples": [
+        "Applying Pythagoras' theorem",
+        "Plotting Linear Graphs",
+        "Coordinate Transformations",
+        "Averages and range",
+        "Experimental probability",
+        "Complementary events"
+      ]
+    },
+    {
+      "depth": 22,
+      "count": 22,
+      "tiers": {
+        "middle_school": 20,
+        "high_school": 1,
+        "elementary": 1
+      },
+      "subjects": {
+        "Mathematics": 19,
+        "Science": 3
+      },
+      "liberal_arts": {
+        "art4_geometry": 4,
+        "art3_arithmetic": 16,
+        "art6_cosmology": 2
+      },
+      "top_hub_examples": [
+        "Simultaneous Equations",
+        "Trigonometry basics",
+        "Quadratic Graphs",
+        "Deductive Euclidean Geometry & Formal Proof",
+        "Sets & Venn Diagrams",
+        "Scatter Graphs & Correlation"
+      ]
+    },
+    {
+      "depth": 23,
+      "count": 9,
+      "tiers": {
+        "high_school": 5,
+        "college_lower": 1,
+        "middle_school": 3
+      },
+      "subjects": {
+        "Mathematics": 9
+      },
+      "liberal_arts": {
+        "art4_geometry": 1,
+        "art3_arithmetic": 7,
+        "art1_logic": 1
+      },
+      "top_hub_examples": [
+        "Unit Circle Trigonometry, Radians & Identities",
+        "Inequalities & Absolute Value",
+        "Polynomials, Roots & Factoring",
+        "Sequences, Series & Mathematical Induction",
+        "Tree diagrams",
+        "Quadratic Formula, Discriminant & Complex Numbers"
+      ]
+    },
+    {
+      "depth": 24,
+      "count": 9,
+      "tiers": {
+        "high_school": 6,
+        "college_lower": 1,
+        "middle_school": 2
+      },
+      "subjects": {
+        "Mathematics": 7,
+        "Computing": 2
+      },
+      "liberal_arts": {
+        "art4_geometry": 2,
+        "art3_arithmetic": 5,
+        "art1_logic": 2
+      },
+      "top_hub_examples": [
+        "Functions, Composition & Inverses",
+        "Euclidean Vectors, Dot & Cross Products",
+        "Combinatorics, Permutations & Binomial Theorem",
+        "Recursion, Call Stacks & Recurrence Relations",
+        "Boolean Algebra, Logic Gates & Digital Circuits",
+        "Conic Sections, Parametric & Polar Curves"
+      ]
+    },
+    {
+      "depth": 25,
+      "count": 7,
+      "tiers": {
+        "college_lower": 3,
+        "high_school": 2,
+        "college_upper": 1,
+        "middle_school": 1
+      },
+      "subjects": {
+        "Mathematics": 4,
+        "Physics": 1,
+        "Computing": 2
+      },
+      "liberal_arts": {
+        "art4_geometry": 2,
+        "art0_grammar": 1,
+        "art1_logic": 2,
+        "art3_arithmetic": 2
+      },
+      "top_hub_examples": [
+        "Exponential & Logarithmic Functions",
+        "Vector Spaces, Linear Independence & Basis",
+        "1D & 2D Kinematics and Projectile Motion",
+        "Sets, Relations, Equivalence Classes & Cardinality",
+        "CPU Datapath, ISA, Pipelining & Branch Prediction",
+        "Lambda Calculus, Functional Abstraction & Type Systems"
+      ]
+    },
+    {
+      "depth": 26,
+      "count": 4,
+      "tiers": {
+        "college_lower": 2,
+        "high_school": 2
+      },
+      "subjects": {
+        "Mathematics": 3,
+        "Physics": 1
+      },
+      "liberal_arts": {
+        "art4_geometry": 4
+      },
+      "top_hub_examples": [
+        "Limits, Continuity & Asymptotics",
+        "Matrices as Linear Maps, Determinants & Change of Basis",
+        "Newtonian Dynamics & Free-Body Diagrams",
+        "Graph Theory: Connectivity, Trees & Planarity"
+      ]
+    },
+    {
+      "depth": 27,
+      "count": 5,
+      "tiers": {
+        "college_lower": 3,
+        "high_school": 1,
+        "college_upper": 1
+      },
+      "subjects": {
+        "Mathematics": 3,
+        "Computing": 2
+      },
+      "liberal_arts": {
+        "art4_geometry": 2,
+        "art1_logic": 1,
+        "art3_arithmetic": 1,
+        "art0_grammar": 1
+      },
+      "top_hub_examples": [
+        "Differential Calculus: Rates, Chain Rule & Optimization",
+        "Eigenvalues, Diagonalization & Spectral Theorem",
+        "Asymptotic Complexity (Big-O, Theta, Omega) & Master Theorem",
+        "Finite Automata, Regular Languages & Context-Free Grammars",
+        "Real Analysis, Metric Spaces & Convergence"
+      ]
+    },
+    {
+      "depth": 28,
+      "count": 4,
+      "tiers": {
+        "college_lower": 2,
+        "college_upper": 1,
+        "high_school": 1
+      },
+      "subjects": {
+        "Mathematics": 4
+      },
+      "liberal_arts": {
+        "art4_geometry": 4
+      },
+      "top_hub_examples": [
+        "Integral Calculus & Fundamental Theorem of Calculus",
+        "Partial Derivatives, Gradients, Jacobians & Hessians",
+        "Inner Product Spaces, Orthogonality, Least Squares & SVD",
+        "Group Theory, Representations & Lie Algebras"
+      ]
+    },
+    {
+      "depth": 29,
+      "count": 4,
+      "tiers": {
+        "high_school": 2,
+        "college_lower": 2
+      },
+      "subjects": {
+        "Mathematics": 3,
+        "Physics": 1
+      },
+      "liberal_arts": {
+        "art4_geometry": 3,
+        "art3_arithmetic": 1
+      },
+      "top_hub_examples": [
+        "Probability Theory, Random Variables & Limit Theorems",
+        "Work, Conservative Forces & Energy Conservation",
+        "Taylor Series, Convergence & Euler's Formula",
+        "Vector Calculus: Divergence, Curl, Stokes & Gauss Theorems"
+      ]
+    },
+    {
+      "depth": 30,
+      "count": 10,
+      "tiers": {
+        "college_lower": 2,
+        "college_upper": 2,
+        "high_school": 6
+      },
+      "subjects": {
+        "Mathematics": 4,
+        "Computing": 1,
+        "Science": 1,
+        "Physics": 4
+      },
+      "liberal_arts": {
+        "art4_geometry": 4,
+        "art5_harmonics": 2,
+        "art1_logic": 3,
+        "art6_cosmology": 1
+      },
+      "top_hub_examples": [
+        "Ordinary Differential Equations & Phase Portraits",
+        "Arrays, Linked Lists, Stacks, Queues & Hash Tables",
+        "Simple Harmonic Motion, Standing Waves & Resonance",
+        "Fourier Series, Fourier Transforms & Convolutions",
+        "Bayesian Inference & Information Theory (Entropy, KL)",
+        "Electrostatics, Coulomb's Law, Fields & Potential"
+      ]
+    },
+    {
+      "depth": 31,
+      "count": 13,
+      "tiers": {
+        "college_upper": 4,
+        "college_lower": 5,
+        "high_school": 4
+      },
+      "subjects": {
+        "Mathematics": 2,
+        "Computing": 5,
+        "Science": 1,
+        "English": 1,
+        "Physics": 4
+      },
+      "liberal_arts": {
+        "art4_geometry": 5,
+        "art3_arithmetic": 1,
+        "art5_harmonics": 2,
+        "art1_logic": 4,
+        "art2_rhetoric": 1
+      },
+      "top_hub_examples": [
+        "Calculus of Variations & Euler-Lagrange Equations",
+        "Geometric & Wave Optics: Interference & Diffraction",
+        "Binary Trees, Balanced BSTs (AVL/RB) & Priority Queues",
+        "Partial Differential Equations: Wave, Heat & Laplace",
+        "Memory Hierarchy, Caches, Virtual Memory & Coherence",
+        "Magnetism, Lorentz Force & Electromagnetic Induction"
+      ]
+    },
+    {
+      "depth": 32,
+      "count": 8,
+      "tiers": {
+        "college_upper": 2,
+        "college_lower": 4,
+        "high_school": 2
+      },
+      "subjects": {
+        "Mathematics": 1,
+        "Physics": 4,
+        "Computing": 3
+      },
+      "liberal_arts": {
+        "art4_geometry": 5,
+        "art1_logic": 1,
+        "art6_cosmology": 2
+      },
+      "top_hub_examples": [
+        "Lagrangian Mechanics & Principle of Stationary Action",
+        "Intro Special Relativity & Quantum Photoelectric Effect",
+        "Graph Algorithms: BFS/DFS, Dijkstra, MST & Max-Flow",
+        "Maxwell's Equations in Differential & Integral Form",
+        "SIMD/SIMT Parallelism, GPU Warps & Tensor Core Execution",
+        "Manifolds, Metrics, Tensors & Curvature"
+      ]
+    },
+    {
+      "depth": 33,
+      "count": 12,
+      "tiers": {
+        "college_upper": 6,
+        "college_lower": 6
+      },
+      "subjects": {
+        "Physics": 7,
+        "Computing": 5
+      },
+      "liberal_arts": {
+        "art6_cosmology": 2,
+        "art4_geometry": 4,
+        "art5_harmonics": 2,
+        "art1_logic": 3,
+        "art0_grammar": 1
+      },
+      "top_hub_examples": [
+        "Hamiltonian Mechanics, Phase Space & Liouville's Theorem",
+        "Quantum Mechanics Foundations: Hilbert Space & Dirac Notation",
+        "Divide & Conquer, Greedy Choice & Dynamic Programming",
+        "Special Relativity: Minkowski Spacetime & Four-Vectors",
+        "Backpropagation, Automatic Differentiation & Deep Networks",
+        "Noether's Theorem: Continuous Symmetries & Conservation"
+      ]
+    },
+    {
+      "depth": 34,
+      "count": 9,
+      "tiers": {
+        "college_upper": 8,
+        "college_lower": 1
+      },
+      "subjects": {
+        "Physics": 4,
+        "Computing": 5
+      },
+      "liberal_arts": {
+        "art6_cosmology": 4,
+        "art3_arithmetic": 1,
+        "art1_logic": 2,
+        "art5_harmonics": 2
+      },
+      "top_hub_examples": [
+        "Schrodinger Equation, Wells, Tunneling & Harmonic Oscillator",
+        "Statistical Ensembles, Partition Functions & Boltzmann Entropy",
+        "General Relativity: Equivalence Principle & Einstein Field Equations",
+        "Turing Machines, Undecidability & NP-Completeness",
+        "Self-Attention, Transformers, Recurrence & Scaling Laws",
+        "Nonlinear Dynamics, Attractors & Deterministic Chaos"
+      ]
+    },
+    {
+      "depth": 35,
+      "count": 4,
+      "tiers": {
+        "college_upper": 4
+      },
+      "subjects": {
+        "Computing": 2,
+        "Physics": 1,
+        "Science": 1
+      },
+      "liberal_arts": {
+        "art3_arithmetic": 1,
+        "art6_cosmology": 3
+      },
+      "top_hub_examples": [
+        "Angular Momentum, Spin-1/2 & the Hydrogen Atom",
+        "Modern Cryptography: Hashes, Symmetric/Public-Key & ZK",
+        "Representation Geometry, Mechanistic Interpretability & Curricula",
+        "Philosophy of Science, Modeling & Effective Theories"
+      ]
+    },
+    {
+      "depth": 36,
+      "count": 2,
+      "tiers": {
+        "college_upper": 2
+      },
+      "subjects": {
+        "Physics": 2
+      },
+      "liberal_arts": {
+        "art4_geometry": 1,
+        "art1_logic": 1
+      },
+      "top_hub_examples": [
+        "Identical Particles, Entanglement & Bell Inequalities",
+        "Perturbation Theory, Variational Principle & Scattering"
+      ]
+    },
+    {
+      "depth": 37,
+      "count": 2,
+      "tiers": {
+        "college_upper": 2
+      },
+      "subjects": {
+        "Physics": 2
+      },
+      "liberal_arts": {
+        "art6_cosmology": 2
+      },
+      "top_hub_examples": [
+        "Quantum Statistics (Fermi-Dirac / Bose-Einstein) & Phase Transitions",
+        "Gauge Symmetry, Feynman Diagrams & the Standard Model"
+      ]
+    },
+    {
+      "depth": 38,
+      "count": 2,
+      "tiers": {
+        "college_upper": 2
+      },
+      "subjects": {
+        "Physics": 2
+      },
+      "liberal_arts": {
+        "art5_harmonics": 1,
+        "art6_cosmology": 1
+      },
+      "top_hub_examples": [
+        "Solid State Physics: Bloch's Theorem, Band Structure & Semiconductors",
+        "Astrophysics & Cosmology: Stars, Friedmann Equations & CMB"
+      ]
+    }
+  ]
+}

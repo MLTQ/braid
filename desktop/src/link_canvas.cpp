@@ -7,15 +7,16 @@
 #include <algorithm>
 
 namespace {
-const QColor kSelfColors[8] = {
-    QColor("#38bdf8"), // S0 cyan
-    QColor("#f472b6"), // S1 pink
-    QColor("#fbbf24"), // S2 amber
-    QColor("#34d399"), // S3 emerald
-    QColor("#a78bfa"), // S4 violet
-    QColor("#fb923c"), // S5 orange
-    QColor("#2dd4bf"), // S6 teal
-    QColor("#f87171"), // S7 coral
+const QColor kSelfColors[9] = {
+    QColor("#38bdf8"), // S0 cyan (Calliope)
+    QColor("#f472b6"), // S1 pink (Clio)
+    QColor("#fbbf24"), // S2 amber (Urania)
+    QColor("#34d399"), // S3 emerald (Polyhymnia)
+    QColor("#a78bfa"), // S4 violet (Erato)
+    QColor("#fb923c"), // S5 orange (Thalia)
+    QColor("#2dd4bf"), // S6 teal (Melpomene)
+    QColor("#f87171"), // S7 coral (Euterpe)
+    QColor("#e879f9"), // S8 orchid (Terpsichore)
 };
 } // namespace
 
@@ -130,7 +131,7 @@ void LinkMassCanvas::paint(QPainter *p) {
         // Column headers
         for (int s = 0; s < nCols; ++s) {
             const int x = gx0 + int(s * cellW);
-            p->setPen(s < K ? kSelfColors[s % 8] : QColor("#9ca3af"));
+            p->setPen(s < K ? kSelfColors[s % 9] : QColor("#9ca3af"));
             const QString lbl = (s < K) ? QString("S%1").arg(s) : QString("Ø");
             p->drawText(QRect(x, cy + 20, int(cellW), 13), Qt::AlignCenter, lbl);
         }
@@ -138,7 +139,7 @@ void LinkMassCanvas::paint(QPainter *p) {
         // Cells
         for (int r = 0; r < K; ++r) {
             const int y = gy0 + int(r * cellH);
-            p->setPen(kSelfColors[r % 8]);
+            p->setPen(kSelfColors[r % 9]);
             p->drawText(QRect(cx + 4, y, 20, int(cellH)), Qt::AlignCenter, QString("S%1").arg(r));
 
             const QVariantList rVals = (r < bySource.size()) ? bySource[r].toList() : QVariantList();
@@ -162,7 +163,7 @@ void LinkMassCanvas::paint(QPainter *p) {
                 }
                 val = std::clamp(val, 0.0, 1.0);
 
-                QColor base = (s < K) ? kSelfColors[s % 8] : QColor("#64748b");
+                QColor base = (s < K) ? kSelfColors[s % 9] : QColor("#64748b");
                 QColor fill(
                     int(16 + (base.red() - 16) * std::min(1.0, val * 1.35)),
                     int(21 + (base.green() - 21) * std::min(1.0, val * 1.35)),

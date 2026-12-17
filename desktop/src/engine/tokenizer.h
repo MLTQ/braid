@@ -33,6 +33,7 @@ private:
     std::unordered_map<std::string, uint8_t> m_unicodeToByte;
     int m_eosId = 0;
     int m_bosId = 0;
+    uint64_t m_loadGen = 0;
 };
 
 } // namespace braid

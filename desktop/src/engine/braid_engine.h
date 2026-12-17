@@ -47,36 +47,23 @@ struct ModelConfig {
     std::string strandBandEmbedScale = "abs";
     bool strandTeam = true;
 
-    // Toroidal vertical looping ("none" | "strand" | "torus")
+    // Toroidal vertical looping ("none" | "strand" | "torus" | "native")
+    std::string torusArch;      // "" = Kotodama grafted; "toroid_v2_native" = from-scratch Prelude + Core*N + Coda
     std::string torusMode = "none";
+    int torusVersion = 1;       // 1 = legacy additive Euler; 2 = contractive leaky-integrator + phase + per-strand
     int torusPasses = 1;
     int torusStart = 18;
     int torusEnd = 30;
     int torusDeltaRank = 32;
+    int torusLinkRank = 16;
+    int torusOutRank = 32;
+    int torusPhaseDim = 16;
     bool torusEulerScale = false;
+    float torusFixedDt = 0.0f;  // 0 = Euler 1/(N-1); >0 = fixed contractive step size dt
+    bool torusAblationOnePass = false; // matched-parameter N=1 non-looped ablation mode
+    std::string baseModelRef;   // non-empty when loaded via lean overlay.safetensors
 
     QJsonObject rawJson;
-};
-
-struct TorusLayerDelta {
-    uint16_t *oA = nullptr;    // [maxPasses, r, D]
-    uint16_t *oB = nullptr;    // [maxPasses, D, r]
-    uint16_t *downA = nullptr; // [maxPasses, r, FFN]
-    uint16_t *downB = nullptr; // [maxPasses, D, r]
-    int rank = 0;
-};
-
-struct TorusWeights {
-    bool present = false;
-    int maxPasses = 1;
-    int outRank = 96;
-    uint16_t *passEmbed = nullptr;  // [maxPasses, D] BF16
-    float *passGate = nullptr;      // [maxPasses, K] F32 (per-pass, per-strand gamma)
-    uint16_t *bridgeNorm = nullptr; // [D] BF16
-    uint16_t *outA = nullptr;       // [maxPasses, outRank, D] BF16
-    uint16_t *outB = nullptr;       // [maxPasses, D, outRank] BF16 (zero-init!)
-    std::unordered_map<int, TorusLayerDelta> layerDeltas;
-    std::vector<float> passGateHost; // mirrored host copy for UI telemetry
 };
 
 struct DeltaWeights {
@@ -85,6 +72,74 @@ struct DeltaWeights {
     int inDim = 0;
     int outDim = 0;
     int rank = 0;
+};
+
+struct TorusLayerDelta {
+    uint16_t *oA = nullptr;    // v1: [maxPasses, r, D]  | v2: [K, r, Hq*Dh]
+    uint16_t *oB = nullptr;    // v1: [maxPasses, D, r]  | v2: [K, D, r]
+    uint16_t *downA = nullptr; // v1: [maxPasses, r, FFN]| v2: [K, r, FFN]
+    uint16_t *downB = nullptr; // v1: [maxPasses, D, r]  | v2: [K, D, r]
+    int rank = 0;
+};
+
+struct TorusWeights {
+    bool present = false;
+    int version = 1;
+    int maxPasses = 1;
+    int outRank = 96;
+    int phaseDim = 16;
+    int linkRank = 16;
+
+    // v1 tensors (kept for 100% backward compatibility)
+    uint16_t *passEmbed = nullptr;  // [maxPasses, D] BF16
+    float *passGate = nullptr;      // [maxPasses, K] F32 (per-pass, per-strand gamma)
+    uint16_t *bridgeNorm = nullptr; // [D] BF16
+    uint16_t *outA = nullptr;       // [maxPasses, outRank, D] BF16
+    uint16_t *outB = nullptr;       // [maxPasses, D, outRank] BF16 (zero-init!)
+    std::unordered_map<int, TorusLayerDelta> layerDeltas;
+    std::vector<float> passGateHost; // mirrored host copy for UI telemetry
+
+    // v2 tensors (weight-tied across all laps p >= 1, per-strand individuated, zero dead slot 0)
+    float *v2GateBase = nullptr;        // [K] F32
+    float *v2GatePhase = nullptr;       // [K, phaseDim] F32
+    uint16_t *v2BridgeNorm = nullptr;   // [D] BF16
+    uint16_t *v2PassEmbed = nullptr;    // [K, D] BF16
+    uint16_t *v2PhaseProj = nullptr;    // [D, phaseDim] BF16
+    uint16_t *v2OutA = nullptr;         // [K, outRank, D] BF16
+    uint16_t *v2OutB = nullptr;         // [K, D, outRank] BF16
+    std::unordered_map<int, TorusLayerDelta> v2LayerDeltas; // [K, r, in] / [K, out, r]
+    std::unordered_map<int, DeltaWeights> v2LinkQ;          // [K, linkRank, D] / [K, Hq*Dh, linkRank]
+    std::vector<float> v2GateBaseHost;
+    std::vector<float> v2GatePhaseHost;
+    std::vector<float> v2PhaseProjHost;
+
+    // From-scratch Native Single-Stream Toroid v2 tensors (torus_arch == "toroid_v2_native")
+    uint16_t *natBetaH = nullptr;      // [D] BF16
+    uint16_t *natBetaX = nullptr;      // [D] BF16
+    uint16_t *natBridgeW = nullptr;    // [D] BF16
+    uint16_t *natPhaseProj = nullptr;  // [D, phaseDim] BF16
+    float *natGateBase = nullptr;      // [D] F32
+    float *natGatePhase = nullptr;     // [D, phaseDim] F32
+    std::vector<float> natGateBaseHost;
+    std::vector<float> natGatePhaseHost;
+    std::vector<float> natPhaseProjHost;
+
+    // Phase-2 Nine Greek Muses Toroid Choir overlay (torus_arch == "toroid_v2_muses")
+    bool musePresent = false;
+    int museK = 0;
+    int museDeltaRank = 32;
+    int museLinkRank = 64;
+    uint16_t *museEmbed = nullptr;     // [K, D] BF16
+    std::unordered_map<int, TorusLayerDelta> museDeltas; // core layer -> [K, r, in] / [K, D, r]
+    uint16_t *museLinkNormW = nullptr; // [D] BF16
+    uint16_t *museLinkWIn = nullptr;   // [rLink, D] BF16
+    uint16_t *museLinkWOut = nullptr;  // [D, rLink] BF16
+    float *museLinkJSym = nullptr;     // [K, K] F32
+    float *museLinkJAsym = nullptr;    // [K, K] F32
+    float *museLinkGateU = nullptr;    // [K, rLink] F32
+    float *museMergeGateW = nullptr;   // [K, D] F32
+    std::vector<float> museJSymHost;
+    std::vector<float> museJAsymHost;
 };
 
 struct LayerWeights {
@@ -151,6 +206,7 @@ struct ControlState {
     // Toroidal vertical loop live controls (0 / "" = use checkpoint defaults)
     int loopPasses = 0;
     std::string loopMode; // "" | "none" | "strand" | "torus"
+    float loopFixedDt = 0.0f; // 0 = Euler 1/(N-1); >0 = fixed contractive step size dt
 
     // EGV levers
     float v7 = 0.0f;
@@ -209,18 +265,26 @@ struct GrowConfig {
 
 struct TorusTrainConfig {
     std::string baseModel = "main";
-    std::string outputName = "torus-strand";
+    std::string outputName = "torus-v2-strand";
     std::string mode = "strand"; // "strand" | "torus"
-    int maxPasses = 3;           // train passes 1..maxPasses (2 or 3)
+    int torusVersion = 2;        // 2 = contractive leaky-integrator + phase + per-strand + exact BPTT
+    int maxPasses = 4;           // vertical passes N (Pass 0 + N-1 vertical laps)
     int loopStart = 18;          // 18 for "strand", 10 for "torus"
     int loopEnd = 30;
-    int deltaRank = 32;
+    int deltaRank = 16;          // per-strand layer LoRA rank (K * 16 effective rank)
+    int linkRank = 16;           // per-strand StrandLink Q LoRA rank
+    int outRank = 32;            // per-strand output bridge rank
+    int phaseDim = 16;           // Fourier phase basis dimension (8 sin/cos harmonics)
     int seqLen = 128;
-    int steps = 80;
+    int steps = 120;
+    int gradAccum = 2;           // gradient accumulation microsteps per AdamW step
     float lr = 4e-4f;
     float gateLr = 4e-3f;
-    bool tiedWeights = true; // weight-tied vertical recurrence (same param count for all N!)
-    bool fixedPasses = true; // train strictly at maxPasses (apples-to-apples Train-N -> Eval-N!)
+    float multiSelfMix = 0.25f;  // fraction of microsteps on procedural multi-hop cross-strand episodes
+    bool tiedWeights = true;     // weight-tied vertical recurrence (same param count for all N!)
+    bool fixedPasses = true;     // train strictly at maxPasses (or random N in [2..maxPasses] when false)
+    bool saveOverlayOnly = true; // save lean ~13 MB overlay.safetensors referencing baseModel
+    bool ablationOnePass = false;// matched-parameter N=1 non-looped baseline control
     std::vector<std::string> corpusPaths;
     std::string inlineCorpus;
 };
@@ -285,14 +349,100 @@ public:
                                 std::atomic<bool> &cancelFlag,
                                 std::function<void(const QJsonObject &)> progressCb);
 
-    // Native CUDA Toroidal Loop Trainer & Eval (in braid_torus.cpp)
+    // Native CUDA Toroidal Loop Trainer, Exact BPTT GradCheck & Eval (in braid_torus.cpp)
     QJsonObject trainToroidalModel(const TorusTrainConfig &tcfg,
                                    std::atomic<bool> &cancelFlag,
                                    std::function<void(const QJsonObject &)> progressCb = nullptr);
     double evalPerplexity(const std::vector<std::vector<int32_t>> &valChunks,
                           int overridePasses, const std::string &overrideMode);
     QJsonObject runToroidalBenchmark(const std::vector<int> &passList,
-                                     const std::string &overrideMode = "");
+                                     const std::string &overrideMode = "",
+                                     float overrideFixedDt = 0.0f);
+    bool verifyTorusGradients();
+
+    // From-Scratch Native Single-Stream Toroid v2 Pretraining & Tokenization (in braid_pretrain.cpp)
+    struct PretrainConfig {
+        std::string runName = "toroid-180m";
+        std::string dataDir = "/run/media/m/Lore/braid_pretrain/tokens";
+        std::string runDir  = "/run/media/m/Lore/braid_pretrain/runs";
+        int hiddenSize = 1024;
+        int numHeads = 8;
+        int numKvHeads = 4;
+        int headDim = 128;
+        int intermediateSize = 3072;
+        int preludeLayers = 2;
+        int coreLayers = 6;
+        int codaLayers = 2;
+        int phaseDim = 16;
+        int seqLen = 512;
+        int batchSize = 8;
+        int gradAccum = 8;
+        int maxPasses = 6;      // randomized depth N in [1..maxPasses]
+        int bpttSteps = 3;      // truncated exact BPTT through last k recurrent laps
+        float auxPass0Weight = 0.15f; // auxiliary CE loss on pass 0 so N=1 stays sharp
+        int auxPass0Every = 4;  // subsample auxPass0 to 1-in-K microsteps (unbiased expectation, saves ~30% LM-head FLOPs)
+        bool useMuon = true;    // hybrid Muon (5-step BF16 Newton-Schulz on 2D hidden matrices) + AdamW (embed/norms/gates)
+        float muonLrMult = 2.5f;// Muon LR multiplier vs AdamW maxLr (with Moonlight 0.2*sqrt(max(M,K)) RMS scaling)
+        bool cacheActivations = true; // auto-cache layer intermediates in VRAM to eliminate activation recomputation
+        int totalSteps = 30000;
+        int stopStep = 0;       // 0 = run all the way to totalSteps; >0 = stop cleanly & checkpoint at stopStep
+        int warmupSteps = 400;
+        int evalEvery = 250;
+        int saveEvery = 500;
+        float maxLr = 6e-4f;
+        float minLr = 6e-5f;
+        float weightDecay = 0.1f;
+        float gradClip = 1.0f;
+        uint64_t seed = 1337;
+        bool resume = false;
+        bool exportSymlink = true;
+        bool useCurriculum = false;    // smooth 5-tier coarse-to-fine educational curriculum (tier0_..tier4_ shards)
+        bool depthCurriculum = false;  // couple toroidal maxPasses to curriculum progress (1..2 -> 1..4 -> 1..maxPasses)
+        int curriculumSteps = 0;       // 0 = span full totalSteps; >0 = complete curriculum ramp over curriculumSteps
+        std::string curriculumFile;    // optional JSON schedule (arbitrary named tracks + knots + canon_upsample + per-knot max_passes)
+        std::string evalSuiteDir;      // optional dir of val_*.btok for multi-tier held-out eval (Easy/General/Math/Reasoning)
+    };
+
+    bool tokenizeStreamToShards(const std::string &outDir, const std::string &prefix,
+                                int64_t shardTokens, int64_t valTokens, int numThreads);
+    bool generateReasoningShard(const std::string &outPath, int64_t targetTokens, uint64_t seed = 42);
+    QJsonObject pretrainToroidFromScratch(const PretrainConfig &pcfg, std::atomic<bool> &cancelFlag);
+    QJsonObject evalToroidSuite(const std::string &ckptRev, const std::string &suiteDir,
+                                const std::vector<int> &passList, int batchSize = 8, int seqLen = 512, int numBatches = 16);
+    QJsonObject probePlatonicRepresentations(const std::string &ckptRev, const std::string &outJsonPath = "");
+    bool verifyPretrainGradients();
+
+    // Phase-2 Nine Greek Muses Toroid Choir Trainer, Rung-2 Transplant Eval & GradCheck (in braid_muses.cpp)
+    struct MuseTrainConfig {
+        std::string baseModel = "local:toroid-180m";
+        std::string musesDir = "/run/media/m/Lore/braid_pretrain/muses";
+        std::string runDir = "/run/media/m/Lore/braid_pretrain/runs";
+        std::string runName = "toroid-180m-muses";
+        std::vector<std::string> museNames = {
+            "calliope", "clio", "urania", "polyhymnia", "erato",
+            "thalia", "melpomene", "euterpe", "terpsichore"
+        };
+        int deltaRank = 32;
+        int linkRank = 64;
+        int seqLen = 256;
+        int soloSteps = 2700;     // Stage A: per-Muse solo specialization (~300 steps per Muse)
+        int choirSteps = 1800;    // Stage B: 9-Muse coupled Choir + antisymmetric flux + Rung-2 recombination
+        int gradAccum = 4;
+        int maxPasses = 4;        // toroidal laps N in [2..maxPasses]
+        int bpttSteps = 3;
+        float lr = 8e-4f;
+        float linkLr = 2e-3f;
+        float routerAuxWeight = 0.25f;   // domain router supervision on MuseMerge weights
+        float recombineMix = 0.25f;      // fraction of Stage B steps on Rung-2 cross-Muse recombination episodes
+        float wikiUpsample = 4.0f;       // upsample probability weight for ~/wiki curated shards
+        bool zeroAsymAblation = false;   // ablation: force J_asym = 0 to test antisymmetric coupling hypothesis!
+        uint64_t seed = 2026;
+        bool exportSymlink = true;
+    };
+
+    QJsonObject trainMuseChoir(const MuseTrainConfig &mcfg, std::atomic<bool> &cancelFlag);
+    QJsonObject evalMuseChoir(const std::string &musesDir, const std::vector<int> &passList);
+    bool verifyMuseGradients();
 
     // Log callback (UI Logs tab)
     void setLogCallback(std::function<void(const std::string &)> cb) { m_logCb = std::move(cb); }
@@ -305,7 +455,7 @@ private:
     void freeModelWeights();
     void freeScratchAndCache();
     bool ensureScratch(int maxB, int maxS);
-    bool ensureKvCache(int maxB, int maxSeq, int maxPasses = 1);
+    bool ensureKvCache(int maxB, int maxSeq, int maxPasses = 1, int loopStart = -1, int loopEnd = -1);
     void resetKvCache();
     void syncControlToGpu();
     void syncAffectToGpu();
@@ -364,11 +514,15 @@ private:
     uint16_t *m_dCommitted[8] = {};
     uint16_t *m_dSavedCommitted[8] = {};
     uint16_t *m_dTorusPrevPartial = nullptr;
+    uint16_t *m_dTorusPrevBlock2 = nullptr;
+    uint16_t *m_dTorusTarget = nullptr;
     uint16_t *m_dTorusEntry = nullptr;
     uint16_t *m_dTorusReentry = nullptr;
     uint16_t *m_dTorusMerged = nullptr;
     uint16_t *m_dTorusDeltaTmp = nullptr;
     float *m_dDefaultPassGate = nullptr;
+    float *m_dTorusAlpha = nullptr;
+    float *m_dTorusPhaseVec = nullptr;
     uint16_t *m_dPartial = nullptr;
     uint16_t *m_dPartial2 = nullptr;
     uint16_t *m_dH = nullptr;
@@ -403,10 +557,13 @@ private:
     float *m_dValScaleMat = nullptr;
     bool m_hearDirty = true;
 
-    // KV Cache on GPU (maxPasses x 40 Transformer layers + maxPasses x 6 StrandLink layers)
+    // KV Cache on GPU (maxPasses x looped Transformer layers + maxPasses x looped StrandLink layers)
     int m_kvMaxB = 0;
     int m_kvMaxSeq = 0;
     int m_kvMaxPasses = 0;
+    int m_kvLoopStart = 0;
+    int m_kvLoopEnd = 0;
+    bool m_kvSingleRoot = false;
     std::vector<uint16_t *> m_kvK;       // [maxPasses * numLayers] each [maxB, Hkv, maxSeq, Dh]
     std::vector<uint16_t *> m_kvV;       // [maxPasses * numLayers] each [maxB, Hkv, maxSeq, Dh]
     std::vector<std::unordered_map<int, uint16_t *>> m_linkKvK; // [maxPasses][lyr] each [maxB, H, maxSeq, Dh]
